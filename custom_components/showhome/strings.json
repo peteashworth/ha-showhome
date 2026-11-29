@@ -1,0 +1,13 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "confirm": {"description": "Set up Holiday ShowHome Bluetooth lights? Every set in range is added, and sets you plug in later appear automatically."}
+    },
+    "abort": {
+      "already_configured": "Holiday ShowHome Lights is already set up.",
+      "no_devices_found": "No ShowHome lights were found. Plug them in near a Bluetooth adapter or proxy and try again.",
+      "not_supported": "This Bluetooth device is not a ShowHome light."
+    }
+  }
+}

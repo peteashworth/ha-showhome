@@ -1,0 +1,51 @@
+"""Holiday ShowHome Bluetooth lights (Kupoint controllers, ShowHome app)."""
+from __future__ import annotations
+
+from datetime import timedelta
+
+from homeassistant.components import bluetooth
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_track_time_interval
+
+from . import protocol as P
+from .const import CONF_SETS, SIGNAL_NEW_SET
+from .mesh import LightSet, ShowHomeMesh
+
+PLATFORMS = [Platform.LIGHT, Platform.SELECT]
+type ShowHomeConfigEntry = ConfigEntry[ShowHomeMesh]
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry) -> bool:
+    mesh = ShowHomeMesh(hass, dict(entry.data.get(CONF_SETS, {})))
+    entry.runtime_data = mesh
+
+    @callback
+    def new_set(s: LightSet) -> None:
+        # Remember the set so its entities exist (as unavailable) while it's unplugged.
+        sets = dict(entry.data.get(CONF_SETS, {}))
+        sets[f"{s.mesh_id:04X}"] = {"type": s.type_digit, "name": s.name}
+        hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_SETS: sets})
+        async_dispatcher_send(hass, SIGNAL_NEW_SET.format(entry.entry_id), s)
+
+    mesh.on_new_set = new_set
+
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    entry.async_on_unload(bluetooth.async_register_callback(
+        hass, lambda info, _change: mesh.seen(info),
+        bluetooth.BluetoothCallbackMatcher(service_uuid=P.SERVICE_UUID, connectable=True),
+        bluetooth.BluetoothScanningMode.ACTIVE))
+    entry.async_on_unload(async_track_time_interval(
+        hass, lambda _now: mesh.refresh_presence(), timedelta(seconds=30)))
+    mesh.refresh_presence()
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry) -> bool:
+    ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if ok:
+        await entry.runtime_data.shutdown()
+    return ok
