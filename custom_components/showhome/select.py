@@ -1,6 +1,6 @@
-"""The Colour picker for each set (and for all sets at once).
+"""The Color picker for each set (and for all sets at once).
 
-Like the app, Colour means the solid colours/palettes for a mode, and the holiday themes while a
+Like the app, Color means the solid colors/palettes for a mode, and the holiday themes while a
 show (Show 1-3, picked as the light's effect) is running; each show remembers its own theme.
 """
 from __future__ import annotations
@@ -31,7 +31,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry,
     mesh = entry.runtime_data
 
     def entities(dest: int) -> list[SelectEntity]:
-        return [ColourSelect(mesh, dest)]
+        return [ColorSelect(mesh, dest)]
 
     add([e for d in (P.BROADCAST, *mesh.sets) for e in entities(d)])
 
@@ -42,8 +42,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry,
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_NEW_SET.format(entry.entry_id), new_set))
 
 
-class ColourSelect(ShowHomeEntity, SelectEntity, RestoreEntity):
-    _attr_name = "Colour"
+class ColorSelect(ShowHomeEntity, SelectEntity, RestoreEntity):
+    _attr_name = "Color"
     _attr_icon = "mdi:palette"
 
     def __init__(self, mesh: ShowHomeMesh, dest: int) -> None:
@@ -54,7 +54,7 @@ class ColourSelect(ShowHomeEntity, SelectEntity, RestoreEntity):
         last = await self.async_get_last_state()
         if last is None:
             return
-        if (c := last.attributes.get("mode_colour")) in P.COLORS:
+        if (c := last.attributes.get("mode_color", last.attributes.get("mode_colour"))) in P.COLORS:  # 0.2.0 name
             self.st.color = P.COLORS.index(c)
         themes = last.attributes.get("show_themes")
         if isinstance(themes, list) and len(themes) == 3 and all(t in P.SHOWS for t in themes):
@@ -73,7 +73,7 @@ class ColourSelect(ShowHomeEntity, SelectEntity, RestoreEntity):
     def extra_state_attributes(self) -> dict:
         # both remembered values, so a restart restores whichever isn't showing
         st = self.st
-        return {"mode_colour": P.COLORS[st.color], "show_themes": [P.SHOWS[t] for t in st.show_themes]}
+        return {"mode_color": P.COLORS[st.color], "show_themes": [P.SHOWS[t] for t in st.show_themes]}
 
     async def async_select_option(self, option: str) -> None:
         st = self.st

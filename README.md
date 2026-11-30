@@ -7,8 +7,8 @@ Local Bluetooth control of **Holiday ShowHome** app lights (candy canes, trees a
 - **Auto-discovery.** Every ShowHome set in Bluetooth range is found automatically, including ones plugged in later. It works through HA's own Bluetooth or an ESPHome Bluetooth proxy.
 - **Entities per set**, laid out like the app.
   - A **light** with on/off, brightness (the app's 5 levels) and an effect. The effects are the app's 10 modes (Steady, Blink, Sparkle, Instead, Fade, Rolling, Waves, Fireworks, Polar and Color Band) plus its three holiday shows, **Show 1–3**.
-  - A **Colour** select. With a mode running, it lists the app's 29 colours and palettes. With a show running, it lists the 7 holiday themes (Christmas, Halloween, …). Each show remembers its own theme.
-  - As in the app, picking a mode, a colour or a brightness ends a running show.
+  - A **Color** select. With a mode running, it lists the app's 29 colors and palettes. With a show running, it lists the 7 holiday themes (Christmas, Halloween, …). Each show remembers its own theme.
+  - As in the app, picking a mode, a color or a brightness ends a running show.
   - There's no sleep-timer entity. Use HA automations for schedules (for example, on at sunset and off at 11 PM).
 - **An "All Holiday Lights" device** that sends one broadcast, so every set changes in sync.
 
