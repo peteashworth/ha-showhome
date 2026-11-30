@@ -13,7 +13,8 @@ from .test_tree_entities import MAC, setup, tree  # noqa: F401  (fixture)
 @pytest.fixture
 async def panel(hass: HomeAssistant, tree):  # noqa: F811
     hass.http = MagicMock(async_register_static_paths=AsyncMock())
-    with patch.object(tree_api.panel_custom, "async_register_panel", new=AsyncMock()) as reg:
+    with patch.object(tree_api.panel_custom, "async_register_panel", new=AsyncMock()) as reg, \
+         patch.object(tree_api, "write_chime"):  # don't write the chime into the source tree
         await setup(hass)
         await tree_api.async_setup_panel(hass)
         yield reg
