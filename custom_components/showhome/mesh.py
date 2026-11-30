@@ -21,6 +21,7 @@ from . import protocol as P
 _LOG = logging.getLogger(__name__)
 IDLE_DISCONNECT = 30  # seconds; frees the proxy slot so the phone app can still connect
 SEEN_TIMEOUT = 300  # a set not heard from for this long is shown as unavailable
+ADVERT_MAX_AGE = 60  # older adverts may be a previous power-up's address
 REPEATS = 3  # the lights never acknowledge and relayed mesh messages get lost, so repeat
 REPEAT_GAP = 0.3
 SETTLE = 0.5  # the first packets right after connecting are sometimes dropped
@@ -82,8 +83,10 @@ class ShowHomeMesh:
             _LOG.info("Found new ShowHome set %s (%s)", s.name, info.name)
             if self.on_new_set:
                 self.on_new_set(s)
+        if info.time <= s.last_seen:
+            return  # an older (possibly previous power-up's) advert
         was = s.present
-        s.address, s.last_seen = info.address, time.monotonic()
+        s.address, s.last_seen = info.address, info.time
         if not was:
             self.notify()
 
@@ -151,17 +154,23 @@ class ShowHomeMesh:
         return None
 
     def _pick(self, target: int | None):
-        """The advert to connect to: the target set if we can hear it, else the strongest set."""
-        best = None
+        """The advert to connect to: the target set if we can hear it, else the strongest set.
+
+        A set takes a new random address every power-up and HA keeps the old one cached for a
+        while, so only the most recent advert per set counts, and stale ones are ignored.
+        """
+        now = time.monotonic()
+        latest: dict[int, bluetooth.BluetoothServiceInfoBleak] = {}
         for info in bluetooth.async_discovered_service_info(self.hass, connectable=True):
             parsed = P.parse_name(info.name)
-            if not parsed:
+            if not parsed or now - info.time > ADVERT_MAX_AGE:
                 continue
-            if target is not None and parsed[1] == target:
-                return info
-            if best is None or info.rssi > best.rssi:
-                best = info
-        return best
+            prev = latest.get(parsed[1])
+            if prev is None or info.time > prev.time:
+                latest[parsed[1]] = info
+        if target is not None and target in latest:
+            return latest[target]
+        return max(latest.values(), key=lambda i: i.rssi, default=None)
 
     async def _connect(self, target: int | None = None) -> BleakClientWithServiceCache:
         if self._client and self._client.is_connected and target in (None, self._client_id):

@@ -1,4 +1,5 @@
 """Integration tests with the Bluetooth layer and the radio send mocked."""
+import time
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -10,8 +11,12 @@ from custom_components.showhome.const import CONF_SETS, DOMAIN
 
 
 class Info:
-    def __init__(self, name, address, rssi=-40):
-        self.name, self.address, self.rssi = name, address, rssi
+    def __init__(self, name, address, rssi=-40, age=None):
+        self.name, self.address, self.rssi, self.age = name, address, rssi, age
+
+    @property
+    def time(self):  # monotonic time of the advert; fresh unless an age is given
+        return time.monotonic() - (self.age or 0)
 
 
 SETS = [Info("LA6000033EE3B", "AA:00:00:00:00:01"), Info("LA6000032885B", "AA:00:00:00:00:02", -60)]
@@ -98,3 +103,15 @@ async def test_unplugged_set_is_unavailable(hass: HomeAssistant, bt):
         await setup(hass, {CONF_SETS: {"EE3B": {"type": "6", "name": "Candy Canes EE3B"}}})
     assert hass.states.get("light.candy_canes_ee3b").state == "unavailable"
     assert hass.states.get("light.all_holiday_lights").state == "unavailable"
+
+
+async def test_pick_ignores_a_previous_power_ups_address(hass: HomeAssistant, bt):
+    entry = await setup(hass)
+    mesh = entry.runtime_data
+    cached = [Info("LA6000033EE3B", "OLD:ADDR", rssi=-30, age=20),  # stronger but older
+              Info("LA6000033EE3B", "NEW:ADDR", rssi=-70),
+              Info("LA6000032885B", "GONE:ADDR", rssi=-20, age=600)]  # long stale
+    with patch("custom_components.showhome.mesh.bluetooth.async_discovered_service_info", return_value=cached):
+        assert mesh._pick(0xEE3B).address == "NEW:ADDR"
+        assert mesh._pick(None).address == "NEW:ADDR"
+        assert mesh._pick(0x885B).address == "NEW:ADDR"  # target unheard: best fresh set
