@@ -33,7 +33,7 @@ CMD_PIXELS_A = 43  # RGB for LEDs 0-199
 CMD_PIXELS_B = 44  # RGB for LEDs 200-
 PIXELS_PER_PACKET = 200
 SECTIONS_PER_PACKET = 35
-LIGHTS = 300  # the Ultimate String / 300-light tree
+LIGHTS = 301  # the "300-light" Ultimate String really has 301 (0 at the plug end, 300 at the far end)
 
 LEVELS = 5  # brightness and speed are 0-4 in the app
 COLOR_MAX = 0xFE  # the app never sends 0xFF
@@ -306,7 +306,11 @@ class TreeClient:
         self.state.on = True
 
     async def set_sections(self, sections: list[tuple[int, int, tuple[int, int, int]]]) -> None:
-        """[(first LED, last LED, rgb)], applied in order."""
+        """[(first LED, last LED, rgb)], applied in order.
+
+        Seen on firmware 0.2.22: only the first two ranges of a packet take effect ("all off" + one
+        bulb works, which is what mapping uses). For anything richer use set_pixels.
+        """
         for i in range(0, len(sections), SECTIONS_PER_PACKET):
             data = bytearray()
             for first, last, rgb in sections[i:i + SECTIONS_PER_PACKET]:

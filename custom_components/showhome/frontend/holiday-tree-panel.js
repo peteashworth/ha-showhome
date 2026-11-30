@@ -78,7 +78,7 @@ class HolidayTreePanel extends HTMLElement {
 
   async _loadMap() {
     this.map = await this._hass.callWS({ type: "showhome/tree/map", mac: this.mac });
-    const n = this.map.lights || 300;
+    const n = this.map.lights || 301;
     if (this.colors.length !== n) this.colors = Array.from({ length: n }, () => BLACK.slice());
     this.points = combine(this.map, n);
     this._render();
@@ -308,7 +308,7 @@ class HolidayTreePanel extends HTMLElement {
   }
 
   async _runMapping() {
-    const n = this.map.lights || 300;
+    const n = this.map.lights || 301;
     const side = this._side || "front";
     this._mapping = true; this._abort = false;
     this._renderMap(); // re-creates the video element; grab it after this

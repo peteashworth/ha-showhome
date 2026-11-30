@@ -24,7 +24,7 @@ async def test_panel_registered_and_lists_trees(hass, panel, hass_ws_client):
     ws = await hass_ws_client(hass)
     await ws.send_json({"id": 1, "type": "showhome/trees"})
     r = await ws.receive_json()
-    assert r["result"] == [{"mac": MAC, "name": "Holiday Tree", "lights": 300, "available": True}]
+    assert r["result"] == [{"mac": MAC, "name": "Holiday Tree", "lights": 301, "available": True}]
 
 
 async def test_map_saved_per_side(hass, panel, hass_ws_client):
@@ -35,7 +35,7 @@ async def test_map_saved_per_side(hass, panel, hass_ws_client):
     assert (await ws.receive_json())["success"]
     await ws.send_json({"id": 2, "type": "showhome/tree/map", "mac": MAC})
     m = (await ws.receive_json())["result"]
-    assert m["front"]["points"] == pts and m["lights"] == 300 and "back" not in m
+    assert m["front"]["points"] == pts and m["lights"] == 301 and "back" not in m
 
 
 async def test_live_pixels_and_sections(hass, panel, hass_ws_client):
