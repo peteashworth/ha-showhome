@@ -101,3 +101,38 @@ async def test_countdown_action_starts_the_show(hass: HomeAssistant, tree):  # n
         await hass.services.async_call("showhome", "countdown", {
             "entity_id": "light.holiday_tree", "days_left": 7, "hold_minutes": 2}, blocking=True)
     start.assert_called_once_with(7, 24, 2.0)
+
+
+async def test_flash_restores(fast):
+    c = FakeClient()
+    await S.Flash(c, {}, "shimmer").run()
+    assert c.frames and c.calls == [("mode", 6)]
+
+
+async def test_glow_uses_color(fast):
+    c = FakeClient()
+    await S.Flash(c, {}, "glow", colors=[(255, 0, 0)], seconds=4).run()
+    assert [(255, 0, 0)] * T.LIGHTS in c.frames
+
+
+async def test_goodbye_ends_at_top(fast):
+    c = FakeClient()
+    await S.Flash(c, {}, "goodbye").run()
+    last_lit = [f for f in c.frames if any(col != S.OFF for col in f)][-1]
+    band = S.bands([None] * T.LIGHTS, T.LIGHTS, 24)
+    assert all(band[i] >= 21 for i, col in enumerate(last_lit) if col != S.OFF)
+
+
+async def test_champion_shows_both_colors_when_tied(fast):
+    c = FakeClient()
+    await S.Flash(c, {}, "champion", colors=[(150, 0, 255), (255, 200, 0)]).run()
+    held = max(c.frames, key=lambda f: sum(col != S.OFF for col in f))
+    assert (150, 0, 255) in held and (255, 200, 0) in held
+
+
+async def test_tree_show_action(hass: HomeAssistant, tree):  # noqa: F811
+    await setup(hass)
+    with patch("custom_components.showhome.tree_device.TreeDevice.start_show") as start:
+        await hass.services.async_call("showhome", "tree_show", {
+            "entity_id": "light.holiday_tree", "show": "glow", "colors": [[255, 0, 0]], "seconds": 3}, blocking=True)
+    start.assert_called_once_with("glow", [(255, 0, 0)], 3.0)

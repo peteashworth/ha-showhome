@@ -25,3 +25,23 @@ countdown:
         number:
           min: 0
           max: 366
+tree_show:
+  target:
+    entity:
+      integration: showhome
+      domain: light
+  fields:
+    show:
+      required: true
+      selector:
+        select:
+          options: [shimmer, glow, sparkle, champion, goodbye]
+    colors:
+      selector:
+        object:
+    seconds:
+      selector:
+        number:
+          min: 0.5
+          max: 120
+          unit_of_measurement: s

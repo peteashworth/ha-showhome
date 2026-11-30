@@ -34,6 +34,24 @@
           "description": "Override the number of days left (for testing)."
         }
       }
+    },
+    "tree_show": {
+      "name": "Tree show",
+      "description": "A short show on a Wi-Fi tree, then it goes back to its effect: shimmer, glow (one colour), sparkle, champion (fills in the given colours) or goodbye (a comet up the tree).",
+      "fields": {
+        "show": {
+          "name": "Show",
+          "description": "Which show."
+        },
+        "colors": {
+          "name": "Colours",
+          "description": "RGB colours, e.g. [[255, 0, 0]]. Glow uses the first; champion uses all."
+        },
+        "seconds": {
+          "name": "Seconds",
+          "description": "How long to hold (glow, shimmer, sparkle, champion)."
+        }
+      }
     }
   }
 }

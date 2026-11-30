@@ -193,14 +193,70 @@ class Countdown:
 
     async def _restore(self, before: dict) -> None:
         _LOG.info("Countdown done: back to effect %s (%s)", before["mode"], "on" if before["on"] else "off")
+        await restore(self.c, before)
+
+
+async def restore(client: T.TreeClient, before: dict) -> None:
+    """Put the tree's effect (and on/off) back after a show."""
+    try:
+        await client.set_mode(before["mode"])
+        if not before["on"]:
+            await client.power(False)
+    except T.TreeError as err:
+        _LOG.warning("Couldn't put the tree back after a show: %s", err)
+
+
+class Flash:
+    """Short shows for games and moments: shimmer, glow, sparkle, champion, goodbye. Then the tree goes back."""
+
+    SHOWS = ("shimmer", "glow", "sparkle", "champion", "goodbye")
+
+    def __init__(self, client: T.TreeClient, tree_map: dict, show: str,
+                 colors: list[RGB] | None = None, seconds: float | None = None) -> None:
+        self.c, self.n, self.show = client, T.LIGHTS, show
+        self.colors = colors or [GOLD]
+        self.seconds = seconds
+        self.band = bands(combine(tree_map, self.n), self.n, 24)
+
+    async def _frame(self, frame: list[RGB], wait: float) -> None:
+        await self.c.set_pixels(frame)
+        await asyncio.sleep(wait)
+
+    async def _sparkles(self, seconds: float, base: list[RGB] | None, palette: tuple) -> None:
+        for _ in range(int(seconds * FPS)):
+            await self._frame([random.choice(palette) if random.random() < 0.25 else (base[i] if base else WARM_DIM)
+                               for i in range(self.n)], 1 / FPS)
+
+    async def run(self) -> None:
+        st = self.c.state
+        before = dict(on=st.on, mode=st.mode)
+        cancelled = False
         try:
-            if before["on"]:
-                await self.c.set_mode(before["mode"])
-            else:
-                await self.c.set_mode(before["mode"])
-                await self.c.power(False)
-        except T.TreeError as err:
-            _LOG.warning("Couldn't put the tree back after the countdown: %s", err)
+            if self.show == "shimmer":
+                await self._sparkles(self.seconds or 4, None, (WHITE, GOLD))
+            elif self.show == "sparkle":
+                await self._sparkles(self.seconds or 5, None, (GOLD, WHITE))
+            elif self.show == "glow":
+                await self._frame([self.colors[0]] * self.n, self.seconds or 4)
+            elif self.show == "champion":
+                cols = self.colors
+                for b in range(24):  # fill from the bottom in the champion's colour(s)
+                    await self._frame([cols[self.band[i] % len(cols)] if self.band[i] <= b else OFF
+                                       for i in range(self.n)], 0.15)
+                await asyncio.sleep(self.seconds or 20)
+            elif self.show == "goodbye":  # a gold comet up the string, faster each lap, then the top flashes
+                for lap, step in enumerate((6, 10, 16)):
+                    for head in range(0, self.n + 12, step):
+                        await self._frame([GOLD if head - 12 <= i <= head else OFF for i in range(self.n)], 0.04)
+                for k in range(6):
+                    await self._frame([WHITE if k % 2 == 0 and self.band[i] >= 21 else OFF
+                                       for i in range(self.n)], 0.3)
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
+        finally:
+            if not cancelled:
+                await restore(self.c, before)
 
 
 def days_until(target: dt.date, today: dt.date) -> int:

@@ -11,7 +11,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from . import tree as T
-from .tree_show import Countdown
+from .tree_show import Countdown, Flash
 
 _LOG = logging.getLogger(__name__)
 POLL = timedelta(seconds=30)  # the tree reports its real state, so keep HA in step with the app
@@ -56,6 +56,18 @@ class TreeDevice(DataUpdateCoordinator[T.TreeState]):
         show = Countdown(self.client, self.tree_map(), days_left, total, hold_minutes * 60,
                          on_done=lambda: self.async_set_updated_data(self.client.state))
         self._show = self.hass.async_create_background_task(show.run(), f"{self.label} countdown")
+
+    def start_show(self, show: str, colors: list | None = None, seconds: float | None = None) -> None:
+        """A short show (shimmer/glow/sparkle/champion/goodbye) in the background; then the tree goes back."""
+        self._stop_show()
+        flash = Flash(self.client, self.tree_map(), show, colors, seconds)
+        self._show = self.hass.async_create_background_task(self._then_update(flash.run()), f"{self.label} {show}")
+
+    async def _then_update(self, coro) -> None:
+        try:
+            await coro
+        finally:
+            self.async_set_updated_data(self.client.state)
 
     async def run(self, coro) -> None:
         """Run a command, then show the result straight away."""
