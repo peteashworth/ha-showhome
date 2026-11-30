@@ -1,6 +1,6 @@
 """The light mesh: tracks which ShowHome sets are plugged in and sends commands to them.
 
-Every set relays for the others, so a connection to any one reaches all of them.
+Sets can relay for each other, but not reliably, so commands go straight to the target set.
 """
 from __future__ import annotations
 
@@ -21,7 +21,9 @@ from . import protocol as P
 _LOG = logging.getLogger(__name__)
 IDLE_DISCONNECT = 30  # seconds; frees the proxy slot so the phone app can still connect
 SEEN_TIMEOUT = 300  # a set not heard from for this long is shown as unavailable
-REPEATS = 2  # the lights never acknowledge, so send each command twice
+REPEATS = 3  # the lights never acknowledge and relayed mesh messages get lost, so repeat
+REPEAT_GAP = 0.3
+SETTLE = 0.5  # the first packets right after connecting are sometimes dropped
 
 
 @dataclass
@@ -61,6 +63,7 @@ class ShowHomeMesh:
         self.all_state = LightState()
         self.cmd = P.Commands()
         self._client: BleakClientWithServiceCache | None = None
+        self._client_id: int | None = None
         self._lock = asyncio.Lock()
         self._idle: asyncio.TimerHandle | None = None
         self._listeners: list[Callable[[], None]] = []
@@ -108,40 +111,91 @@ class ShowHomeMesh:
             cb()
 
     # ---- sending ----
-    async def send(self, dest: int, data: bytes) -> None:
+    async def send(self, dest: int, *datas: bytes) -> None:
+        """Send to one set, or to every set for dest 0.
+
+        Relaying between sets is unreliable, so a unicast goes over a connection to that set
+        itself, and a broadcast is followed by a direct copy to each set that didn't carry it.
+        """
         async with self._lock:
-            for attempt in range(2):
-                try:
-                    client = await self._connect()
-                    for _ in range(REPEATS):
-                        pkt = P.mesh_packet(dest, data)
-                        await client.write_gatt_char(P.CHAR_FIRST, pkt[:20], response=True)
-                        await client.write_gatt_char(P.CHAR_REST, pkt[20:], response=True)
-                        await asyncio.sleep(0.15)
-                    break
-                except (BleakError, TimeoutError, asyncio.TimeoutError) as err:
-                    _LOG.debug("Send failed (attempt %s): %s", attempt + 1, err)
-                    await self._disconnect()
-                    if attempt:
-                        raise
+            if dest != P.BROADCAST:
+                await self._send_via(dest, dest, datas)
+            else:
+                via = await self._send_via(None, dest, datas)
+                for s in list(self.sets.values()):
+                    if s.present and s.mesh_id != via:
+                        try:
+                            await self._send_via(s.mesh_id, s.mesh_id, datas)
+                        except (BleakError, TimeoutError, asyncio.TimeoutError) as err:
+                            _LOG.debug("Direct copy to %04X failed: %s", s.mesh_id, err)
             self._arm_idle()
 
-    async def _connect(self) -> BleakClientWithServiceCache:
-        if self._client and self._client.is_connected:
-            return self._client
-        # Use the strongest set we can currently hear; it relays to the rest.
+    async def _send_via(self, target: int | None, dest: int, datas: tuple[bytes, ...]) -> int | None:
+        """Connect to `target` (or the strongest set) and send; returns the mesh ID used."""
+        for attempt in range(2):
+            try:
+                client = await self._connect(target)
+                for data in datas:
+                    for _ in range(REPEATS):
+                        pkt = P.mesh_packet(dest, data)  # fresh sequence number each time
+                        # Unconfirmed writes: the two halves must arrive back to back
+                        await client.write_gatt_char(P.CHAR_FIRST, pkt[:20], response=False)
+                        await client.write_gatt_char(P.CHAR_REST, pkt[20:], response=False)
+                        _LOG.debug("Sent to %04X: %s", dest, data.hex())
+                        await asyncio.sleep(REPEAT_GAP)
+                return self._client_id
+            except (BleakError, TimeoutError, asyncio.TimeoutError) as err:
+                _LOG.debug("Send failed (attempt %s): %s", attempt + 1, err)
+                await self._disconnect()
+                if attempt:
+                    raise
+        return None
+
+    def _pick(self, target: int | None):
+        """The advert to connect to: the target set if we can hear it, else the strongest set."""
         best = None
         for info in bluetooth.async_discovered_service_info(self.hass, connectable=True):
-            if P.parse_name(info.name) and (best is None or info.rssi > best.rssi):
+            parsed = P.parse_name(info.name)
+            if not parsed:
+                continue
+            if target is not None and parsed[1] == target:
+                return info
+            if best is None or info.rssi > best.rssi:
                 best = info
+        return best
+
+    async def _connect(self, target: int | None = None) -> BleakClientWithServiceCache:
+        if self._client and self._client.is_connected and target in (None, self._client_id):
+            return self._client
+        best = self._pick(target)
         if best is None:
             raise BleakError("No ShowHome lights in Bluetooth range")
+        mesh_id = P.parse_name(best.name)[1]
+        if self._client and self._client.is_connected and mesh_id == self._client_id:
+            return self._client  # target not heard; keep relaying through the current set
+        await self._disconnect()
         device = bluetooth.async_ble_device_from_address(self.hass, best.address, connectable=True)
         if device is None:
             raise BleakError("No connectable Bluetooth path to the lights")
         self._client = await establish_connection(
             BleakClientWithServiceCache, device, best.name, max_attempts=3)
+        self._client_id = mesh_id
+        _LOG.debug("Connected to %s (%s) via %s", best.name, best.address, best.source)
+        try:
+            await self._client.start_notify(P.CHAR_FIRST, self._on_notify)
+            await self._client.start_notify(P.CHAR_REST, self._on_notify)
+        except BleakError as err:
+            _LOG.debug("Could not subscribe to replies: %s", err)
+        await asyncio.sleep(SETTLE)
         return self._client
+
+    def _on_notify(self, char, data: bytearray) -> None:
+        if str(char.uuid) == P.CHAR_FIRST:
+            self._rx = bytes(data)
+            return
+        full, self._rx = getattr(self, "_rx", b"") + bytes(data), b""
+        reply = P.decrypt_packet(full)
+        _LOG.debug("Reply %s -> %s", full.hex(), f"{reply[0]:04X} {reply[1].hex()}" if reply else "undecodable")
 
     def _arm_idle(self) -> None:
         if self._idle:
@@ -150,7 +204,7 @@ class ShowHomeMesh:
             IDLE_DISCONNECT, lambda: self.hass.async_create_task(self._disconnect()))
 
     async def _disconnect(self) -> None:
-        client, self._client = self._client, None
+        client, self._client, self._client_id = self._client, None, None
         if client:
             try:
                 await client.disconnect()
@@ -183,13 +237,13 @@ class ShowHomeMesh:
         mode = cur.mode if mode is None else mode
         color = cur.color if color is None else color
         bright = cur.bright if bright is None else bright
-        await self.send(dest, self.cmd.style(mode, color, bright))
+        await self.send(dest, self.cmd.power(True), self.cmd.style(mode, color, bright))
         for st in self._targets(dest):
             st.on, st.mode, st.color, st.bright, st.show_slot = True, mode, color, bright, 0
         self.notify()
 
     async def show(self, dest: int, slot: int, theme: int) -> None:
-        await self.send(dest, self.cmd.show(slot, theme))
+        await self.send(dest, self.cmd.power(True), self.cmd.show(slot, theme))
         for st in self._targets(dest):
             st.on, st.show_slot, st.show_theme = True, slot, theme
         self.notify()

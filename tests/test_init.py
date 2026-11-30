@@ -45,7 +45,7 @@ async def test_sets_found_and_remembered(hass: HomeAssistant, bt):
 async def test_turn_off_one_set_targets_its_mesh_id(hass: HomeAssistant, bt):
     await setup(hass)
     await hass.services.async_call("light", "turn_off", {"entity_id": "light.candy_canes_ee3b"}, blocking=True)
-    dest, data = bt.call_args.args
+    dest, *_, data = bt.call_args.args
     assert dest == 0xEE3B and data[5] == 0
     assert hass.states.get("light.candy_canes_ee3b").state == "off"
     assert hass.states.get("light.candy_canes_885b").state == "on"
@@ -55,7 +55,7 @@ async def test_all_lights_broadcasts_and_updates_every_set(hass: HomeAssistant, 
     await setup(hass)
     await hass.services.async_call("light", "turn_on", {
         "entity_id": "light.all_holiday_lights", "effect": "Fireworks", "brightness": 255}, blocking=True)
-    dest, data = bt.call_args.args
+    dest, *_, data = bt.call_args.args
     assert dest == 0 and data[5] == 8 and data[7] == 0  # Fireworks = mode 8, level 5
     for e in ("light.candy_canes_ee3b", "light.candy_canes_885b"):
         assert hass.states.get(e).attributes["effect"] == "Fireworks"
@@ -65,7 +65,7 @@ async def test_colour_and_timer_selects(hass: HomeAssistant, bt):
     await setup(hass)
     await hass.services.async_call("select", "select_option", {
         "entity_id": "select.candy_canes_885b_colour", "option": "Halloween"}, blocking=True)
-    dest, data = bt.call_args.args
+    dest, *_, data = bt.call_args.args
     assert dest == 0x885B and data[6] == 25
     await hass.services.async_call("select", "select_option", {
         "entity_id": "select.candy_canes_885b_sleep_timer", "option": "4 hours"}, blocking=True)
@@ -79,7 +79,7 @@ async def test_show_select(hass: HomeAssistant, bt):
     bt.assert_not_called()  # no show running yet, just remembered
     await hass.services.async_call("select", "select_option", {
         "entity_id": "select.all_holiday_lights_show", "option": "Show 2"}, blocking=True)
-    data = bt.call_args.args[1]
+    data = bt.call_args.args[-1]
     assert data[4] & 0x0F == 10 and data[5] == 2 and data[6] == 5
     assert hass.states.get("light.all_holiday_lights").attributes["effect"] is None
 

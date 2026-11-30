@@ -34,12 +34,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry) -> 
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
+    @callback
+    def advert(info: bluetooth.BluetoothServiceInfoBleak, _change: bluetooth.BluetoothChange) -> None:
+        mesh.seen(info)
+
+    @callback
+    def tick(_now) -> None:  # @callback keeps this on the event loop, not a worker thread
+        mesh.refresh_presence()
+
     entry.async_on_unload(bluetooth.async_register_callback(
-        hass, lambda info, _change: mesh.seen(info),
+        hass, advert,
         bluetooth.BluetoothCallbackMatcher(service_uuid=P.SERVICE_UUID, connectable=True),
         bluetooth.BluetoothScanningMode.ACTIVE))
-    entry.async_on_unload(async_track_time_interval(
-        hass, lambda _now: mesh.refresh_presence(), timedelta(seconds=30)))
+    entry.async_on_unload(async_track_time_interval(hass, tick, timedelta(seconds=30)))
     mesh.refresh_presence()
     return True
 

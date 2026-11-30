@@ -22,7 +22,7 @@ Local Bluetooth control of **Holiday ShowHome** app lights (candy canes, trees a
 
 - The lights never report their state back, and the app doesn't read it either, so HA shows the last command it sent.
 - HA connects only while sending and disconnects after 30 s idle, so the ShowHome phone app keeps working too.
-- Every set relays for the others, so HA needs to reach only one of them.
+- HA talks to each set over its own Bluetooth connection, because relaying between sets turned out to be unreliable. "All" sends one broadcast for a synced change, then a direct copy to every other set so none are missed.
 
 ## How it works
 
