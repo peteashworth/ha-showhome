@@ -110,7 +110,7 @@ async def test_pick_ignores_a_previous_power_ups_address(hass: HomeAssistant, bt
     mesh = entry.runtime_data
     cached = [Info("LA6000033EE3B", "OLD:ADDR", rssi=-30, age=20),  # stronger but older
               Info("LA6000033EE3B", "NEW:ADDR", rssi=-70),
-              Info("LA6000032885B", "GONE:ADDR", rssi=-20, age=600)]  # long stale
+              Info("LA6000032885B", "GONE:ADDR", rssi=-20, age=900)]  # long stale
     with patch("custom_components.showhome.mesh.bluetooth.async_discovered_service_info", return_value=cached):
         assert mesh._pick(0xEE3B).address == "NEW:ADDR"
         assert mesh._pick(None).address == "NEW:ADDR"

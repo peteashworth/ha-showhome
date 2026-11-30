@@ -69,14 +69,15 @@ def _ofb(key: bytes, iv: bytes, data: bytes) -> bytes:
     return bytes(out)
 
 
-def mesh_packet(dest: int, data: bytes, seq: int | None = None, key: bytes = KEY) -> bytes:
-    """Encrypt one CSRmesh DATA_BLOCK_SEND to `dest` (0 = every light)."""
+def mesh_packet(dest: int, data: bytes, seq: int | None = None, key: bytes = KEY,
+                src: int = SOURCE) -> bytes:
+    """Encrypt one CSRmesh DATA_BLOCK_SEND to `dest` (0 = every light). `src` is for tests."""
     seq_b = (seq if seq is not None else random.randint(1, 0xFFFFFF)).to_bytes(3, "little")
     plain = struct.pack("<HB", dest, OPCODE_DATA_BLOCK) + data
-    iv = struct.pack("<3sxH10x", seq_b, SOURCE)
+    iv = struct.pack("<3sxH10x", seq_b, src)
     payload = _ofb(key, iv, plain)
-    mac = hmac.new(key, struct.pack("<8x3sH", seq_b, SOURCE) + payload, hashlib.sha256).digest()
-    return seq_b + struct.pack("<H", SOURCE) + payload + bytes(reversed(mac))[:8] + b"\xff"
+    mac = hmac.new(key, struct.pack("<8x3sH", seq_b, src) + payload, hashlib.sha256).digest()
+    return seq_b + struct.pack("<H", src) + payload + bytes(reversed(mac))[:8] + b"\xff"
 
 
 def decrypt_packet(packet: bytes, key: bytes = KEY) -> tuple[int, bytes] | None:
@@ -116,6 +117,10 @@ class Commands:
     def show(self, slot: int, theme: int, types: int = ALL_TYPES) -> bytes:
         """slot 1-3 (the app's three show buttons), theme 0-6 (SHOWS)."""
         return self._cmd(10, slot, theme, 0, types)
+
+    def query(self, types: int = ALL_TYPES) -> bytes:
+        """Ask a set to report in; its reply (from its own mesh ID) confirms it's listening."""
+        return self._cmd(2, 0, 0, 0, types)
 
     def timer(self, idx: int, types: int = ALL_TYPES) -> bytes:
         """idx 0-4 = off / 2 / 4 / 6 / 8 hours."""
