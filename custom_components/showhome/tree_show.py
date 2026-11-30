@@ -137,6 +137,8 @@ class Countdown:
         st = self.c.state
         before = dict(on=st.on, mode=st.mode)
         cancelled = False
+        _LOG.info("Countdown: %s days left, %s of %s bands, hold %ss (tree was %s, effect %s)",
+                  self.days, self.lit, self.total, self.hold, "on" if st.on else "off", st.mode)
         try:
             await self._show([OFF] * self.n, 0.8)
             # climb: each band fills in turn with a white sparkle at its leading edge
@@ -166,7 +168,9 @@ class Countdown:
                     for i in mask:
                         frame[i] = WHITE
                     await self._show(frame, 20)
+            _LOG.debug("Countdown: holding")
             await self._show(self._countdown_frame(self.lit), self.hold)
+            _LOG.debug("Countdown: clearing")
             # clear away from the top down
             for b in range(self.total - 1, -1, -1):
                 frame = self._countdown_frame(self.lit)
@@ -176,6 +180,10 @@ class Countdown:
                 await self._show(frame, 0.12)
         except asyncio.CancelledError:
             cancelled = True  # someone changed the tree meanwhile: leave their change alone
+            _LOG.info("Countdown stopped early (the tree was changed)")
+            raise
+        except Exception:
+            _LOG.exception("Countdown failed")
             raise
         finally:
             if not cancelled:
@@ -184,6 +192,7 @@ class Countdown:
                 self.on_done()
 
     async def _restore(self, before: dict) -> None:
+        _LOG.info("Countdown done: back to effect %s (%s)", before["mode"], "on" if before["on"] else "off")
         try:
             if before["on"]:
                 await self.c.set_mode(before["mode"])
