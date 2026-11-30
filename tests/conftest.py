@@ -14,3 +14,11 @@ def no_lan_discovery():
     from unittest.mock import AsyncMock, patch
     with patch("custom_components.showhome.tree.discover", new=AsyncMock(return_value={})) as d:
         yield d
+
+
+@pytest.fixture(autouse=True)
+def no_panel():
+    """The sidebar panel needs the frontend; tests of the panel API set it up themselves."""
+    from unittest.mock import AsyncMock, patch
+    with patch("custom_components.showhome.async_setup_panel", new=AsyncMock()) as p:
+        yield p

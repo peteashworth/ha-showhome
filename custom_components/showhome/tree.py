@@ -28,6 +28,12 @@ CMD_STATUS = 1
 CMD_MODE_STATUS = 2
 CMD_SWITCH = 16
 CMD_MODE_COLOR = 19
+CMD_SECTIONS = 40  # up to 35 x [begin hi/lo, end hi/lo, R, G, B]: set LED ranges, live
+CMD_PIXELS_A = 43  # RGB for LEDs 0-199
+CMD_PIXELS_B = 44  # RGB for LEDs 200-
+PIXELS_PER_PACKET = 200
+SECTIONS_PER_PACKET = 35
+LIGHTS = 300  # the Ultimate String / 300-light tree
 
 LEVELS = 5  # brightness and speed are 0-4 in the app
 COLOR_MAX = 0xFE  # the app never sends 0xFF
@@ -287,6 +293,27 @@ class TreeClient:
             await self._command(CMD_SWITCH, b"\x01")
         s.on, s.mode = True, mode
         s.speed[mode], s.bright[mode], s.option[mode], s.colors[mode] = speed, bright, option, list(colors)
+
+
+    # ---- per-LED (live; the tree shows these until an effect is chosen again) ----
+    async def set_pixels(self, colors: list[tuple[int, int, int]]) -> None:
+        """One colour per LED, from LED 0 up (shorter lists leave the rest as they are)."""
+        flat = bytes(min(c, COLOR_MAX) for rgb in colors for c in rgb)
+        n = PIXELS_PER_PACKET * 3
+        await self._command(CMD_PIXELS_A, flat[:n])
+        if len(flat) > n:
+            await self._command(CMD_PIXELS_B, flat[n:])
+        self.state.on = True
+
+    async def set_sections(self, sections: list[tuple[int, int, tuple[int, int, int]]]) -> None:
+        """[(first LED, last LED, rgb)], applied in order."""
+        for i in range(0, len(sections), SECTIONS_PER_PACKET):
+            data = bytearray()
+            for first, last, rgb in sections[i:i + SECTIONS_PER_PACKET]:
+                data += bytes([first >> 8, first & 0xFF, last >> 8, last & 0xFF])
+                data += bytes(min(c, COLOR_MAX) for c in rgb)
+            await self._command(CMD_SECTIONS, bytes(data))
+        self.state.on = True
 
 
 async def discover(timeout: float = 3.0) -> dict[str, str]:

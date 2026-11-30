@@ -17,6 +17,7 @@ from . import protocol as P
 from . import tree as T
 from .const import CONF_SETS, CONF_TREES, DOMAIN, SIGNAL_NEW_SET, SIGNAL_NEW_TREE
 from .mesh import LightSet, ShowHomeMesh
+from .tree_api import async_setup_panel
 from .tree_device import TreeDevice
 
 _LOG = logging.getLogger(__name__)
@@ -61,6 +62,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry) -> 
 
     mesh.on_new_set = new_set
 
+    await async_setup_panel(hass)
     for dev in data.trees.values():
         await dev.async_refresh()  # don't block setup on a tree that's unplugged
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
