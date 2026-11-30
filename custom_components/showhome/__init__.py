@@ -1,6 +1,8 @@
-"""Holiday ShowHome Bluetooth lights (Kupoint controllers, ShowHome app)."""
+"""Holiday ShowHome lights: Bluetooth sets (ShowHome app) and Wi-Fi trees (Holiday ShowHome app)."""
 from __future__ import annotations
 
+import logging
+from dataclasses import dataclass, field
 from datetime import timedelta
 
 from homeassistant.components import bluetooth
@@ -12,16 +14,31 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 
 from . import protocol as P
-from .const import CONF_SETS, DOMAIN, SIGNAL_NEW_SET
+from . import tree as T
+from .const import CONF_SETS, CONF_TREES, DOMAIN, SIGNAL_NEW_SET, SIGNAL_NEW_TREE
 from .mesh import LightSet, ShowHomeMesh
+from .tree_device import TreeDevice
 
-PLATFORMS = [Platform.LIGHT, Platform.SELECT, Platform.SENSOR]
-type ShowHomeConfigEntry = ConfigEntry[ShowHomeMesh]
+_LOG = logging.getLogger(__name__)
+TREE_SCAN = timedelta(minutes=10)
+
+PLATFORMS = [Platform.LIGHT, Platform.NUMBER, Platform.SELECT, Platform.SENSOR]
+
+
+@dataclass
+class ShowHomeData:
+    mesh: ShowHomeMesh
+    trees: dict[str, TreeDevice] = field(default_factory=dict)  # by MAC
+
+
+type ShowHomeConfigEntry = ConfigEntry[ShowHomeData]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry) -> bool:
     mesh = ShowHomeMesh(hass, dict(entry.data.get(CONF_SETS, {})))
-    entry.runtime_data = mesh
+    data = entry.runtime_data = ShowHomeData(mesh)
+    for mac, info in entry.data.get(CONF_TREES, {}).items():
+        data.trees[mac] = TreeDevice(hass, mac, info["host"], info["name"])
     devices = dr.async_get(hass)
 
     def display_name(mesh_id: int) -> str:
@@ -44,7 +61,38 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry) -> 
 
     mesh.on_new_set = new_set
 
+    for dev in data.trees.values():
+        await dev.async_refresh()  # don't block setup on a tree that's unplugged
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    async def scan_trees(_now=None) -> None:
+        """Find Wi-Fi trees the way the app does; add new ones and follow ones whose IP changed."""
+        try:
+            found = await T.discover()
+        except OSError as err:
+            _LOG.debug("Tree discovery failed: %s", err)
+            return
+        trees = dict(entry.data.get(CONF_TREES, {}))
+        changed = False
+        for mac, host in found.items():
+            if mac in data.trees:
+                data.trees[mac].host = host
+                if trees.get(mac, {}).get("host") != host:
+                    trees[mac] = {**trees[mac], "host": host}
+                    changed = True
+                continue
+            name = "Holiday Tree" if not data.trees else f"Holiday Tree {mac[-5:].replace(':', '')}"
+            _LOG.info("Found ShowHome Wi-Fi tree %s at %s", mac, host)
+            dev = data.trees[mac] = TreeDevice(hass, mac, host, name)
+            trees[mac] = {"host": host, "name": name}
+            changed = True
+            await dev.async_refresh()
+            async_dispatcher_send(hass, SIGNAL_NEW_TREE.format(entry.entry_id), dev)
+        if changed:
+            hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_TREES: trees})
+
+    entry.async_on_unload(async_track_time_interval(hass, scan_trees, TREE_SCAN))
+    entry.async_create_background_task(hass, scan_trees(), "showhome tree discovery")
 
     @callback
     def advert(info: bluetooth.BluetoothServiceInfoBleak, _change: bluetooth.BluetoothChange) -> None:
@@ -66,5 +114,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry) -> 
 async def async_unload_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry) -> bool:
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
-        await entry.runtime_data.shutdown()
+        await entry.runtime_data.mesh.shutdown()
+        for dev in entry.runtime_data.trees.values():
+            await dev.shutdown()
     return ok

@@ -1,4 +1,4 @@
-"""One config entry covers every ShowHome set; new sets are added to it automatically."""
+"""One config entry covers every ShowHome set and Wi-Fi tree; new ones are added automatically."""
 from __future__ import annotations
 
 from typing import Any
@@ -8,6 +8,7 @@ from homeassistant.components.bluetooth import (
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 
 from . import protocol as P
+from . import tree as T
 from .const import CONF_SETS, DOMAIN
 
 TITLE = "Holiday ShowHome Lights"
@@ -34,5 +35,10 @@ class ShowHomeConfigFlow(ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured()
         if not any(P.parse_name(i.name) for i in async_discovered_service_info(self.hass)):
-            return self.async_abort(reason="no_devices_found")
+            try:
+                trees = await T.discover()
+            except OSError:
+                trees = {}
+            if not trees:
+                return self.async_abort(reason="no_devices_found")
         return await self.async_step_confirm()

@@ -5,7 +5,7 @@ import math
 from typing import Any
 
 from homeassistant.components.light import (
-    ATTR_BRIGHTNESS, ATTR_EFFECT, ColorMode, LightEntity, LightEntityFeature)
+    ATTR_BRIGHTNESS, ATTR_EFFECT, ATTR_RGB_COLOR, ColorMode, LightEntity, LightEntityFeature)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -13,14 +13,16 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import ShowHomeConfigEntry
 from . import protocol as P
-from .const import SIGNAL_NEW_SET
-from .entity import ShowHomeEntity
+from . import tree as T
+from .const import SIGNAL_NEW_SET, SIGNAL_NEW_TREE
+from .entity import ShowHomeEntity, TreeEntity
 from .mesh import LightSet
+from .tree_device import TreeDevice
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry,
                             add: AddEntitiesCallback) -> None:
-    mesh = entry.runtime_data
+    mesh = entry.runtime_data.mesh
     add([ShowHomeLight(mesh, P.BROADCAST)] + [ShowHomeLight(mesh, i) for i in mesh.sets])
 
     @callback
@@ -28,6 +30,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry,
         add([ShowHomeLight(mesh, s.mesh_id)])
 
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_NEW_SET.format(entry.entry_id), new_set))
+
+    add([TreeLight(dev) for dev in entry.runtime_data.trees.values()])
+    @callback
+    def new_tree(dev: TreeDevice) -> None:
+        add([TreeLight(dev)])
+
+    entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_NEW_TREE.format(entry.entry_id), new_tree))
 
 
 def to_level(brightness: int) -> int:
@@ -88,3 +97,57 @@ class ShowHomeLight(ShowHomeEntity, LightEntity, RestoreEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self.mesh.power(self.dest, False)
+
+
+class TreeLight(TreeEntity, LightEntity):
+    """A Wi-Fi tree: on/off, brightness, effect, and one colour (palettes are a separate select)."""
+
+    _attr_name = None
+    _attr_color_mode = ColorMode.RGB
+    _attr_supported_color_modes = {ColorMode.RGB}
+    _attr_supported_features = LightEntityFeature.EFFECT
+    _attr_effect_list = [e.name for e in T.EFFECTS]
+
+    def __init__(self, dev: TreeDevice) -> None:
+        super().__init__(dev, "light")
+
+    @property
+    def _st(self) -> T.TreeState:
+        return self.dev.state
+
+    @property
+    def is_on(self) -> bool:
+        return self._st.on
+
+    @property
+    def effect(self) -> str | None:
+        fx = T.EFFECT_BY_MODE.get(self._st.mode)
+        return fx.name if fx else None  # e.g. a custom effect made in the app
+
+    @property
+    def brightness(self) -> int:
+        return to_brightness(self._st.bright.get(self._st.mode, P.BRIGHT_LEVELS - 1))
+
+    @property
+    def rgb_color(self) -> tuple[int, int, int] | None:
+        cols = self._st.colors.get(self._st.mode)
+        if not cols:
+            return None
+        return tuple(min(255, round(c * 255 / T.COLOR_MAX)) for c in cols[0])
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        kw: dict[str, Any] = {}
+        mode = None
+        if (name := kwargs.get(ATTR_EFFECT)) in T.EFFECT_BY_NAME:
+            mode = T.EFFECT_BY_NAME[name].mode
+        if ATTR_BRIGHTNESS in kwargs:
+            kw["bright"] = to_level(kwargs[ATTR_BRIGHTNESS])
+        if ATTR_RGB_COLOR in kwargs:
+            kw["colors"] = [tuple(round(c * T.COLOR_MAX / 255) for c in kwargs[ATTR_RGB_COLOR])]
+        if mode is None and not kw:
+            await self.dev.power(True)
+        else:
+            await self.dev.set_mode(mode, **kw)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self.dev.power(False)

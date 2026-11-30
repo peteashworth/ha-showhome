@@ -14,9 +14,11 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import ShowHomeConfigEntry
 from . import protocol as P
-from .const import SIGNAL_NEW_SET
-from .entity import ShowHomeEntity
+from . import tree as T
+from .const import SIGNAL_NEW_SET, SIGNAL_NEW_TREE
+from .entity import ShowHomeEntity, TreeEntity
 from .mesh import LightSet, ShowHomeMesh
+from .tree_device import TreeDevice
 
 RETIRED = ("_show", "_show_theme", "_timer")  # 0.1 pickers; schedules belong in HA automations
 
@@ -28,7 +30,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry,
         if ent.domain == "select" and ent.unique_id.endswith(RETIRED):
             reg.async_remove(ent.entity_id)
 
-    mesh = entry.runtime_data
+    mesh = entry.runtime_data.mesh
 
     def entities(dest: int) -> list[SelectEntity]:
         return [ColorSelect(mesh, dest)]
@@ -40,6 +42,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry,
         add(entities(s.mesh_id))
 
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_NEW_SET.format(entry.entry_id), new_set))
+
+    add([PaletteSelect(dev) for dev in entry.runtime_data.trees.values()])
+    @callback
+    def new_tree(dev: TreeDevice) -> None:
+        add([PaletteSelect(dev)])
+
+    entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_NEW_TREE.format(entry.entry_id), new_tree))
 
 
 class ColorSelect(ShowHomeEntity, SelectEntity, RestoreEntity):
@@ -82,3 +91,36 @@ class ColorSelect(ShowHomeEntity, SelectEntity, RestoreEntity):
         else:
             await self.mesh.style(self.dest, color=P.COLORS.index(option))
 
+
+
+CUSTOM = "Custom"
+
+
+class PaletteSelect(TreeEntity, SelectEntity):
+    """The tree's colours for the current effect, as named presets."""
+
+    _attr_name = "Palette"
+    _attr_icon = "mdi:palette"
+
+    def __init__(self, dev: TreeDevice) -> None:
+        super().__init__(dev, "palette")
+
+    def _match(self) -> str:
+        st = self.dev.state
+        cols = [tuple(c) for c in st.colors.get(st.mode, [])]
+        for name, pal in T.PALETTES.items():
+            if cols == pal:
+                return name
+        return CUSTOM
+
+    @property
+    def options(self) -> list[str]:
+        return [*T.PALETTES, CUSTOM]
+
+    @property
+    def current_option(self) -> str:
+        return self._match()
+
+    async def async_select_option(self, option: str) -> None:
+        if option in T.PALETTES:
+            await self.dev.set_mode(colors=T.PALETTES[option])

@@ -107,7 +107,7 @@ async def test_unplugged_set_is_unavailable(hass: HomeAssistant, bt):
 
 async def test_pick_ignores_a_previous_power_ups_address(hass: HomeAssistant, bt):
     entry = await setup(hass)
-    mesh = entry.runtime_data
+    mesh = entry.runtime_data.mesh
     cached = [Info("LA6000033EE3B", "OLD:ADDR", rssi=-30, age=20),  # stronger but older
               Info("LA6000033EE3B", "NEW:ADDR", rssi=-70),
               Info("LA6000032885B", "GONE:ADDR", rssi=-20, age=900)]  # long stale

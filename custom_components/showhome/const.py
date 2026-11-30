@@ -1,3 +1,5 @@
 DOMAIN = "showhome"
 CONF_SETS = "sets"
 SIGNAL_NEW_SET = "showhome_new_set_{}"
+CONF_TREES = "trees"
+SIGNAL_NEW_TREE = "showhome_new_tree_{}"

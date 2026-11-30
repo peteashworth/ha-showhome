@@ -15,7 +15,7 @@ from .mesh import READY, LightSet, ShowHomeMesh
 
 async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry,
                             add: AddEntitiesCallback) -> None:
-    mesh = entry.runtime_data
+    mesh = entry.runtime_data.mesh
     add([StatusSensor(mesh, d) for d in (P.BROADCAST, *mesh.sets)])
 
     @callback
