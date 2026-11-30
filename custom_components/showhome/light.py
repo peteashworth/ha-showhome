@@ -1,4 +1,4 @@
-"""On/off, brightness (the app's 5 levels) and effect (the app's 10 modes) for each set."""
+"""On/off, brightness (the app's 5 levels) and effect (the app's 10 modes + its 3 shows) for each set."""
 from __future__ import annotations
 
 import math
@@ -44,7 +44,7 @@ class ShowHomeLight(ShowHomeEntity, LightEntity, RestoreEntity):
     _attr_color_mode = ColorMode.BRIGHTNESS
     _attr_supported_color_modes = {ColorMode.BRIGHTNESS}
     _attr_supported_features = LightEntityFeature.EFFECT
-    _attr_effect_list = P.MODES
+    _attr_effect_list = P.MODES + P.SHOW_MODES
 
     def __init__(self, mesh, dest: int) -> None:
         super().__init__(mesh, dest, "light")
@@ -59,6 +59,8 @@ class ShowHomeLight(ShowHomeEntity, LightEntity, RestoreEntity):
             st.bright = to_level(b)
         if (e := last.attributes.get(ATTR_EFFECT)) in P.MODES:
             st.mode = P.MODES.index(e)
+        elif e in P.SHOW_MODES:
+            st.show_slot = P.SHOW_MODES.index(e) + 1
 
     @property
     def is_on(self) -> bool:
@@ -70,10 +72,14 @@ class ShowHomeLight(ShowHomeEntity, LightEntity, RestoreEntity):
 
     @property
     def effect(self) -> str | None:
-        return None if self.st.show_slot else P.MODES[self.st.mode]
+        st = self.st
+        return P.SHOW_MODES[st.show_slot - 1] if st.show_slot else P.MODES[st.mode]
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        if ATTR_BRIGHTNESS in kwargs or ATTR_EFFECT in kwargs:
+        if (e := kwargs.get(ATTR_EFFECT)) in P.SHOW_MODES:
+            slot = P.SHOW_MODES.index(e) + 1
+            await self.mesh.show(self.dest, slot, self.st.show_themes[slot - 1])
+        elif ATTR_BRIGHTNESS in kwargs or ATTR_EFFECT in kwargs:
             mode = P.MODES.index(kwargs[ATTR_EFFECT]) if kwargs.get(ATTR_EFFECT) in P.MODES else None
             bright = to_level(kwargs[ATTR_BRIGHTNESS]) if ATTR_BRIGHTNESS in kwargs else None
             await self.mesh.style(self.dest, mode=mode, bright=bright)

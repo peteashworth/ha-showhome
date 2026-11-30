@@ -34,9 +34,8 @@ class LightState:
     mode: int = 0
     color: int = 20  # Christmas
     bright: int = 4  # level 5
-    show_slot: int = 0  # 0 = no show
-    show_theme: int = 0
-    timer: int = 0
+    show_slot: int = 0  # 0 = no show, else 1-3
+    show_themes: list[int] = field(default_factory=lambda: [0, 0, 0])  # per show slot (SHOWS)
 
 
 @dataclass
@@ -245,11 +244,6 @@ class ShowHomeMesh:
     async def show(self, dest: int, slot: int, theme: int) -> None:
         await self.send(dest, self.cmd.power(True), self.cmd.show(slot, theme))
         for st in self._targets(dest):
-            st.on, st.show_slot, st.show_theme = True, slot, theme
-        self.notify()
-
-    async def timer(self, dest: int, idx: int) -> None:
-        await self.send(dest, self.cmd.timer(idx))
-        for st in self._targets(dest):
-            st.timer = idx
+            st.on, st.show_slot = True, slot
+            st.show_themes[slot - 1] = theme
         self.notify()

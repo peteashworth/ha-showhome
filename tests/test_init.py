@@ -5,6 +5,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.showhome import protocol as P
 from custom_components.showhome.const import CONF_SETS, DOMAIN
 
 
@@ -61,27 +62,35 @@ async def test_all_lights_broadcasts_and_updates_every_set(hass: HomeAssistant, 
         assert hass.states.get(e).attributes["effect"] == "Fireworks"
 
 
-async def test_colour_and_timer_selects(hass: HomeAssistant, bt):
+async def test_colour_select(hass: HomeAssistant, bt):
     await setup(hass)
     await hass.services.async_call("select", "select_option", {
         "entity_id": "select.candy_canes_885b_colour", "option": "Halloween"}, blocking=True)
     dest, *_, data = bt.call_args.args
     assert dest == 0x885B and data[6] == 25
-    await hass.services.async_call("select", "select_option", {
-        "entity_id": "select.candy_canes_885b_sleep_timer", "option": "4 hours"}, blocking=True)
-    assert bt.call_args.args[1][4] & 0x0F == 5 and bt.call_args.args[1][6] == 4
 
 
-async def test_show_select(hass: HomeAssistant, bt):
+async def test_show_is_a_mode_and_colour_becomes_its_theme(hass: HomeAssistant, bt):
     await setup(hass)
-    await hass.services.async_call("select", "select_option", {
-        "entity_id": "select.all_holiday_lights_show_theme", "option": "Halloween"}, blocking=True)
-    bt.assert_not_called()  # no show running yet, just remembered
-    await hass.services.async_call("select", "select_option", {
-        "entity_id": "select.all_holiday_lights_show", "option": "Show 2"}, blocking=True)
+    await hass.services.async_call("light", "turn_on", {
+        "entity_id": "light.all_holiday_lights", "effect": "Show 2"}, blocking=True)
     data = bt.call_args.args[-1]
-    assert data[4] & 0x0F == 10 and data[5] == 2 and data[6] == 5
-    assert hass.states.get("light.all_holiday_lights").attributes["effect"] is None
+    assert data[4] & 0x0F == 10 and data[5] == 2 and data[6] == 0  # show 2, Christmas
+    colour = hass.states.get("select.all_holiday_lights_colour")
+    assert colour.attributes["options"] == P.SHOWS and colour.state == "Christmas"
+    assert hass.states.get("light.candy_canes_885b").attributes["effect"] == "Show 2"
+
+    await hass.services.async_call("select", "select_option", {
+        "entity_id": "select.all_holiday_lights_colour", "option": "Halloween"}, blocking=True)
+    data = bt.call_args.args[-1]
+    assert data[4] & 0x0F == 10 and data[5] == 2 and data[6] == 5  # same show, Halloween
+
+    # a normal mode ends the show and the colour list goes back to colours
+    await hass.services.async_call("light", "turn_on", {
+        "entity_id": "light.all_holiday_lights", "effect": "Blink"}, blocking=True)
+    colour = hass.states.get("select.all_holiday_lights_colour")
+    assert colour.attributes["options"] == P.COLORS and colour.state == "Christmas"
+    assert colour.attributes["show_themes"] == ["Christmas", "Halloween", "Christmas"]
 
 
 async def test_unplugged_set_is_unavailable(hass: HomeAssistant, bt):

@@ -38,6 +38,7 @@ COLORS = ["Red", "Green", "Blue", "Orange", "Pink", "Aqua", "Gold", "Fuchsia", "
           "Thanksgiving", "St. Patrick's Day", "Halloween", "Sun", "Earth", "MultiColor"]
 SHOWS = ["Christmas", "Valentine's Day", "Independence Day", "Thanksgiving",
          "St. Patrick's Day", "Halloween", "MultiColor"]
+SHOW_MODES = ["Show 1", "Show 2", "Show 3"]  # the app's three show buttons, after the 10 modes
 TIMERS = ["Off", "2 hours", "4 hours", "6 hours", "8 hours"]
 BRIGHT_LEVELS = 5
 
