@@ -1,0 +1,198 @@
+"""Shows the tree plays from HA: the Christmas countdown, plus the drawing helpers it uses.
+
+Positions come from the Holiday Tree map (front + back). Without a map the string order stands in
+for height, since LED 0 is at the bottom.
+"""
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import logging
+import random
+from collections.abc import Callable
+
+from . import tree as T
+
+_LOG = logging.getLogger(__name__)
+RGB = tuple[int, int, int]
+OFF: RGB = (0, 0, 0)
+WHITE: RGB = (255, 255, 255)
+GOLD: RGB = (255, 170, 30)
+WARM_DIM: RGB = (22, 12, 4)
+RED: RGB = (255, 0, 0)
+GREEN: RGB = (0, 200, 0)
+FPS = 6
+
+# 3x5 digits, rows top to bottom
+FONT = {
+    "0": ["111", "101", "101", "101", "111"], "1": ["010", "110", "010", "010", "111"],
+    "2": ["111", "001", "111", "100", "111"], "3": ["111", "001", "111", "001", "111"],
+    "4": ["101", "101", "111", "001", "001"], "5": ["111", "100", "111", "001", "111"],
+    "6": ["111", "100", "111", "101", "111"], "7": ["111", "001", "010", "010", "010"],
+    "8": ["111", "101", "111", "101", "111"], "9": ["111", "101", "111", "001", "111"],
+}
+
+
+def combine(tree_map: dict, n: int) -> list[dict | None]:
+    """One position per bulb as seen from the front: {x, y, back, guess} or None (same as the panel)."""
+    front = (tree_map.get("front") or {}).get("points") or []
+    back = (tree_map.get("back") or {}).get("points") or []
+
+    def box(pts):
+        v = [p for p in pts if p]
+        if not v:
+            return None
+        xs, ys = [p[0] for p in v], [p[1] for p in v]
+        return min(xs), min(ys), (max(xs) - min(xs)) or 1, (max(ys) - min(ys)) or 1
+
+    fb, bb = box(front) or box(back), box(back)
+    out: list[dict | None] = [None] * n
+    for i in range(n):
+        if i < len(front) and front[i]:
+            out[i] = {"x": front[i][0], "y": front[i][1], "back": False}
+        elif i < len(back) and back[i] and fb and bb:
+            out[i] = {"x": fb[0] + (1 - (back[i][0] - bb[0]) / bb[2]) * fb[2],
+                      "y": fb[1] + (back[i][1] - bb[1]) / bb[3] * fb[3], "back": True}
+    for i in range(n):
+        if out[i]:
+            continue
+        a, b = i - 1, i + 1
+        while a >= 0 and not out[a]:
+            a -= 1
+        while b < n and not out[b]:
+            b += 1
+        if a >= 0 and b < n and b - a < 12:
+            t = (i - a) / (b - a)
+            out[i] = {"x": out[a]["x"] + (out[b]["x"] - out[a]["x"]) * t,
+                      "y": out[a]["y"] + (out[b]["y"] - out[a]["y"]) * t,
+                      "back": out[a]["back"] and out[b]["back"], "guess": True}
+    return out
+
+
+def bands(points: list[dict | None], n: int, count: int) -> list[int]:
+    """Height band (0 = bottom) for every bulb: equal slices of the mapped height, else string order."""
+    ys = [p["y"] for p in points if p]
+    if len(ys) < n // 3:  # not mapped (enough): LED 0 is at the bottom of the string
+        return [min(count - 1, i * count // n) for i in range(n)]
+    top, bottom = min(ys), max(ys)
+    span = (bottom - top) or 1
+    out = []
+    for i in range(n):
+        p = points[i]
+        h = (bottom - p["y"]) / span if p else i / n
+        out.append(min(count - 1, int(h * count)))
+    return out
+
+
+def text_mask(points: list[dict | None], text: str) -> set[int]:
+    """Bulbs (front-facing) that fall on the strokes of `text`, drawn large across the upper middle."""
+    front = [(i, p) for i, p in enumerate(points) if p and not p["back"]]
+    if len(front) < 30:
+        return set()
+    xs, ys = [p["x"] for _, p in front], [p["y"] for _, p in front]
+    x0, y0, w, h = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
+    cols = len(text) * 4 - 1  # 3 columns per digit + 1 gap
+    tw = w * (0.55 if len(text) > 1 else 0.38)
+    th = min(h * 0.55, tw * 5 / cols * 1.6)  # bulbs are sparse: stretch the font a bit tall
+    tx, ty = x0 + (w - tw) / 2, y0 + h * 0.42 - th / 2
+    hit = set()
+    for i, p in front:
+        cx, cy = (p["x"] - tx) / tw * cols, (p["y"] - ty) / th * 5
+        if not (0 <= cx < cols and 0 <= cy < 5):
+            continue
+        d, col = divmod(int(cx), 4)
+        if col < 3 and d < len(text) and FONT.get(text[d], ["000"] * 5)[int(cy)][col] == "1":
+            hit.add(i)
+    return hit
+
+
+def scale(c: RGB, f: float) -> RGB:
+    return tuple(int(v * f) for v in c)
+
+
+class Countdown:
+    """The 7 PM show: climb to today's level, flash the new band, show the number, hold, clear, restore."""
+
+    def __init__(self, client: T.TreeClient, tree_map: dict, days_left: int, total: int = 24,
+                 hold: float = 300, on_done: Callable[[], None] | None = None) -> None:
+        self.c, self.n = client, T.LIGHTS
+        self.points = combine(tree_map, self.n)
+        self.total = total
+        self.days = max(0, days_left)
+        self.lit = max(0, min(total, total - self.days))
+        self.band = bands(self.points, self.n, total)
+        self.hold = hold
+        self.on_done = on_done
+
+    def _countdown_frame(self, upto: int, dim: float = 1.0) -> list[RGB]:
+        return [scale(RED if self.band[i] % 2 == 0 else GREEN, dim) if self.band[i] < upto else WARM_DIM
+                for i in range(self.n)]
+
+    async def _show(self, frame: list[RGB], seconds: float = 0) -> None:
+        await self.c.set_pixels(frame)
+        if seconds:
+            await asyncio.sleep(seconds)
+
+    async def run(self) -> None:
+        st = self.c.state
+        before = dict(on=st.on, mode=st.mode)
+        cancelled = False
+        try:
+            await self._show([OFF] * self.n, 0.8)
+            # climb: each band fills in turn with a white sparkle at its leading edge
+            for b in range(self.lit):
+                frame = self._countdown_frame(b)
+                for i in range(self.n):
+                    if self.band[i] == b:
+                        frame[i] = WHITE if random.random() < 0.35 else GOLD
+                await self._show(frame, 1 / FPS * 2)
+            # tonight's band flashes gold
+            if self.lit:
+                for k in range(6):
+                    frame = self._countdown_frame(self.lit - 1)
+                    if k % 2 == 0:
+                        for i in range(self.n):
+                            if self.band[i] == self.lit - 1:
+                                frame[i] = GOLD
+                    await self._show(frame, 0.35)
+            if self.days == 0:  # Christmas Eve: the whole tree sparkles
+                for _ in range(FPS * 12):
+                    await self._show([random.choice((RED, GREEN, WHITE, GOLD)) if random.random() < 0.6
+                                      else WARM_DIM for _ in range(self.n)], 1 / FPS)
+            else:
+                mask = text_mask(self.points, str(self.days))
+                if mask:
+                    frame = self._countdown_frame(self.lit, dim=0.12)
+                    for i in mask:
+                        frame[i] = WHITE
+                    await self._show(frame, 20)
+            await self._show(self._countdown_frame(self.lit), self.hold)
+            # clear away from the top down
+            for b in range(self.total - 1, -1, -1):
+                frame = self._countdown_frame(self.lit)
+                for i in range(self.n):
+                    if self.band[i] >= b:
+                        frame[i] = OFF
+                await self._show(frame, 0.12)
+        except asyncio.CancelledError:
+            cancelled = True  # someone changed the tree meanwhile: leave their change alone
+            raise
+        finally:
+            if not cancelled:
+                await self._restore(before)
+            if self.on_done:
+                self.on_done()
+
+    async def _restore(self, before: dict) -> None:
+        try:
+            if before["on"]:
+                await self.c.set_mode(before["mode"])
+            else:
+                await self.c.set_mode(before["mode"])
+                await self.c.power(False)
+        except T.TreeError as err:
+            _LOG.warning("Couldn't put the tree back after the countdown: %s", err)
+
+
+def days_until(target: dt.date, today: dt.date) -> int:
+    return (target - today).days

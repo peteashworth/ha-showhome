@@ -38,8 +38,16 @@ type ShowHomeConfigEntry = ConfigEntry[ShowHomeData]
 async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry) -> bool:
     mesh = ShowHomeMesh(hass, dict(entry.data.get(CONF_SETS, {})))
     data = entry.runtime_data = ShowHomeData(mesh)
+    def with_map(dev: TreeDevice) -> TreeDevice:
+        """Shows read the tree's bulb map (made in the Holiday Tree panel), if there is one."""
+        def get() -> dict:
+            maps = hass.data.get(f"{DOMAIN}_panel")
+            return maps.get(dev.mac) if maps else {}
+        dev.tree_map = get
+        return dev
+
     for mac, info in entry.data.get(CONF_TREES, {}).items():
-        data.trees[mac] = TreeDevice(hass, mac, info["host"], info["name"])
+        data.trees[mac] = with_map(TreeDevice(hass, mac, info["host"], info["name"]))
     devices = dr.async_get(hass)
 
     def display_name(mesh_id: int) -> str:
@@ -85,7 +93,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry) -> 
                 continue
             name = "Holiday Tree" if not data.trees else f"Holiday Tree {mac[-5:].replace(':', '')}"
             _LOG.info("Found ShowHome Wi-Fi tree %s at %s", mac, host)
-            dev = data.trees[mac] = TreeDevice(hass, mac, host, name)
+            dev = data.trees[mac] = with_map(TreeDevice(hass, mac, host, name))
             trees[mac] = {"host": host, "name": name}
             changed = True
             await dev.async_refresh()

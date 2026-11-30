@@ -18,6 +18,7 @@ from homeassistant.helpers.storage import Store
 
 from . import tree as T
 from .const import DOMAIN
+from .sounds import write_chime
 
 PANEL_URL = "holiday-tree"
 STATIC_URL = "/showhome_static"
@@ -61,6 +62,7 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
         return
     maps = hass.data[f"{DOMAIN}_panel"] = TreeMaps(hass)
     await maps.load()
+    await hass.async_add_executor_job(write_chime, Path(__file__).parent / "frontend" / "chime.wav")
     await hass.http.async_register_static_paths([
         StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), cache_headers=False)])
     for cmd in (ws_trees, ws_map_get, ws_map_save, ws_map_clear, ws_sections, ws_pixels, ws_resume):

@@ -7,8 +7,14 @@ from typing import Any
 from homeassistant.components.light import (
     ATTR_BRIGHTNESS, ATTR_EFFECT, ATTR_RGB_COLOR, ColorMode, LightEntity, LightEntityFeature)
 from homeassistant.core import HomeAssistant, callback
+import datetime as dt
+
+import voluptuous as vol
+
+from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import ShowHomeConfigEntry
@@ -31,6 +37,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry,
 
     entry.async_on_unload(async_dispatcher_connect(hass, SIGNAL_NEW_SET.format(entry.entry_id), new_set))
 
+    entity_platform.async_get_current_platform().async_register_entity_service(
+        "countdown", {
+            vol.Optional("days_left"): vol.All(int, vol.Range(0, 366)),
+            vol.Optional("target_date"): cv.date,
+            vol.Optional("days", default=24): vol.All(int, vol.Range(1, 60)),
+            vol.Optional("hold_minutes", default=5): vol.All(vol.Coerce(float), vol.Range(0, 120)),
+        }, "async_countdown")
     add([TreeLight(dev) for dev in entry.runtime_data.trees.values()])
     @callback
     def new_tree(dev: TreeDevice) -> None:
@@ -151,3 +164,14 @@ class TreeLight(TreeEntity, LightEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         await self.dev.power(False)
+
+    async def async_countdown(self, days: int = 24, hold_minutes: float = 5,
+                              days_left: int | None = None, target_date: dt.date | None = None) -> None:
+        """The countdown show: one band of the tree per day, filling up to the target (Christmas Eve)."""
+        if days_left is None:
+            today = dt_util.now().date()
+            target = target_date or dt.date(today.year, 12, 24)
+            days_left = (target - today).days
+        if days_left < 0:
+            return  # the day has passed
+        self.dev.start_countdown(days_left, days, hold_minutes)

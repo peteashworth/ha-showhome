@@ -1,7 +1,9 @@
 """Wi-Fi trees in Home Assistant: one coordinator per tree, plus finding new trees on the LAN."""
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import Callable
 from datetime import timedelta
 
 from homeassistant.core import HomeAssistant
@@ -9,6 +11,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from . import tree as T
+from .tree_show import Countdown
 
 _LOG = logging.getLogger(__name__)
 POLL = timedelta(seconds=30)  # the tree reports its real state, so keep HA in step with the app
@@ -19,6 +22,8 @@ class TreeDevice(DataUpdateCoordinator[T.TreeState]):
         super().__init__(hass, _LOG, name=f"ShowHome tree {mac}", update_interval=POLL)
         self.mac, self.label = mac, name
         self.client = T.TreeClient(host, mac)
+        self.tree_map: Callable[[], dict] = lambda: {}
+        self._show: asyncio.Task | None = None
 
     @property
     def host(self) -> str:
@@ -41,8 +46,20 @@ class TreeDevice(DataUpdateCoordinator[T.TreeState]):
     def state(self) -> T.TreeState:
         return self.client.state
 
+    def _stop_show(self) -> None:
+        if self._show and not self._show.done() and self._show is not asyncio.current_task():
+            self._show.cancel()
+
+    def start_countdown(self, days_left: int, total: int, hold_minutes: float) -> None:
+        """Play the countdown show in the background; any other command to the tree stops it."""
+        self._stop_show()
+        show = Countdown(self.client, self.tree_map(), days_left, total, hold_minutes * 60,
+                         on_done=lambda: self.async_set_updated_data(self.client.state))
+        self._show = self.hass.async_create_background_task(show.run(), f"{self.label} countdown")
+
     async def run(self, coro) -> None:
         """Run a command, then show the result straight away."""
+        self._stop_show()
         try:
             await coro
         except T.TreeError as err:
@@ -56,4 +73,5 @@ class TreeDevice(DataUpdateCoordinator[T.TreeState]):
         await self.run(self.client.set_mode(self.state.mode if mode is None else mode, **kw))
 
     async def shutdown(self) -> None:
+        self._stop_show()
         await self.client.close()

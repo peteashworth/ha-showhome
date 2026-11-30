@@ -1,0 +1,27 @@
+countdown:
+  target:
+    entity:
+      integration: showhome
+      domain: light
+  fields:
+    target_date:
+      selector:
+        date:
+    days:
+      default: 24
+      selector:
+        number:
+          min: 1
+          max: 60
+    hold_minutes:
+      default: 5
+      selector:
+        number:
+          min: 0
+          max: 120
+          unit_of_measurement: min
+    days_left:
+      selector:
+        number:
+          min: 0
+          max: 366
