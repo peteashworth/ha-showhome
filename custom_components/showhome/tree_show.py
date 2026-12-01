@@ -67,19 +67,12 @@ def combine(tree_map: dict, n: int) -> list[dict | None]:
     return out
 
 
-def bands(points: list[dict | None], n: int, count: int) -> list[int]:
-    """Height band (0 = bottom) for every bulb: equal slices of the mapped height, else string order."""
-    ys = [p["y"] for p in points if p]
-    if len(ys) < n // 3:  # not mapped (enough): LED 0 is at the bottom of the string
-        return [min(count - 1, i * count // n) for i in range(n)]
-    top, bottom = min(ys), max(ys)
-    span = (bottom - top) or 1
-    out = []
-    for i in range(n):
-        p = points[i]
-        h = (bottom - p["y"]) / span if p else i / n
-        out.append(min(count - 1, int(h * count)))
-    return out
+def bands(n: int, count: int) -> list[int]:
+    """Band (0 = bottom) for every bulb: equal runs of the string from the plug end, which is wrapped bottom to top.
+
+    Not from the camera map: on the real tree it was too noisy (reflections and camera lag).
+    """
+    return [min(count - 1, i * count // n) for i in range(n)]
 
 
 def scale(c: RGB, f: float) -> RGB:
@@ -92,11 +85,10 @@ class Countdown:
     def __init__(self, client: T.TreeClient, tree_map: dict, days_left: int, total: int = 24,
                  hold: float = 300, on_done: Callable[[], None] | None = None) -> None:
         self.c, self.n = client, T.LIGHTS
-        self.points = combine(tree_map, self.n)
         self.total = total
         self.days = max(0, days_left)
         self.lit = max(0, min(total, total - self.days))
-        self.band = bands(self.points, self.n, total)
+        self.band = bands(self.n, total)
         self.hold = hold
         self.on_done = on_done
 
@@ -185,7 +177,7 @@ class Flash:
         self.c, self.n, self.show = client, T.LIGHTS, show
         self.colors = colors or [GOLD]
         self.seconds = seconds
-        self.band = bands(combine(tree_map, self.n), self.n, 24)
+        self.band = bands(self.n, 24)
 
     async def _frame(self, frame: list[RGB], wait: float) -> None:
         await self.c.set_pixels(frame)

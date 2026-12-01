@@ -17,16 +17,11 @@ def grid_map(cols=20, rows=15):
     return {"front": {"points": pts + [None] * (T.LIGHTS - len(pts))}}
 
 
-def test_bands_follow_string_order_without_a_map():
-    b = S.bands([None] * 301, 301, 24)
+def test_bands_are_equal_runs_of_the_string():
+    """One day = one run of the string, plug end first (Pete, 2026-11-30): the camera map is too noisy."""
+    b = S.bands(301, 24)
     assert b[0] == 0 and b[300] == 23 and sorted(b) == b
-
-
-def test_bands_follow_height_with_a_map():
-    pts = S.combine(grid_map(), 301)
-    b = S.bands(pts, 301, 24)
-    assert b[0] == 23  # top row of the photo is the top band
-    assert b[299] == 0  # bottom row is the bottom band
+    assert all(12 <= b.count(d) <= 13 for d in range(24))
 
 
 class FakeClient:
@@ -113,7 +108,7 @@ async def test_goodbye_ends_at_top(fast):
     c = FakeClient()
     await S.Flash(c, {}, "goodbye").run()
     last_lit = [f for f in c.frames if any(col != S.OFF for col in f)][-1]
-    band = S.bands([None] * T.LIGHTS, T.LIGHTS, 24)
+    band = S.bands(T.LIGHTS, 24)
     assert all(band[i] >= 21 for i, col in enumerate(last_lit) if col != S.OFF)
 
 
