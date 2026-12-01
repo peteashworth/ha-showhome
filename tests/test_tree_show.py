@@ -206,3 +206,26 @@ async def test_countdown_closes_with_a_random_christmas_effect_then_restores(fas
     finale, back = c.calls
     assert finale[0] == "mode" and finale[1] in S.FINALE_EFFECTS
     assert back == ("mode", 6)
+
+
+async def test_climb_keeps_to_the_clock_when_the_tree_is_slow():
+    """Each frame costs real time (two packets); the fill must still end with the jingle, batching bulbs if behind."""
+    import time as _time
+    c = FakeClient()
+    sent, stamps = [], []
+
+    async def slow_pixels(colors):  # a slow tree: every frame takes 0.05 s
+        await asyncio.sleep(0.05)
+        sent.append(sum(1 for col in colors if col in (S.RED, S.GREEN)))
+        stamps.append(_time.monotonic())
+
+    c.set_pixels = slow_pixels
+    show = S.Countdown(c, {}, days_left=9, hold=0)
+    lit = sum(1 for b in show.band if b < show.lit)
+    with patch.object(S, "CLIMB_MAX", 1.0), patch.object(S, "FINALE_SECONDS", 0), \
+         patch.object(S, "FADE_SECONDS", 0):
+        t0 = _time.monotonic()
+        await show.run()
+    climb = [n for n in sent[1:] if n][: sent.index(lit) if lit in sent else None]
+    assert max(climb) == lit and len(climb) < lit  # caught up by lighting several at once
+    assert stamps[sent.index(lit)] - stamps[1] < 1.2  # from the first bulb, the fill took ~1 s, not 188 x 0.05 s

@@ -24,7 +24,7 @@ RED: RGB = (255, 0, 0)
 GREEN: RGB = (0, 200, 0)
 FPS = 6
 CLIMB_STEP = 0.4  # seconds per bulb while the countdown fills
-CLIMB_MAX = 30  # ...but the whole fill takes at most this long
+CLIMB_MAX = 27.4  # ...but the whole fill takes at most this long: the jingle's length (64 beats at 140 bpm)
 FADE_STEPS, FADE_SECONDS = 12, 3.0
 # the countdown's closer: one of these, in Christmas colours, for FINALE_SECONDS before the tree goes back
 FINALE_EFFECTS = {1: "Sparkle", 5: "Snake", 6: "Twinkle", 7: "Fireworks", 10: "Waves", 16: "Color band", 18: "Alternate"}
@@ -121,13 +121,23 @@ class Countdown:
             await self._show([OFF] * self.n, 0.8)
             # climb: one bulb at a time from the plug end, red/green alternating; slow, but at most ~30 s
             lit = sum(1 for b in self.band if b < self.lit)
-            step = min(CLIMB_STEP, CLIMB_MAX / lit) if lit else 0
             frame = [OFF] * self.n
             if lit:
+                # paced by the clock, so the fill ends with the jingle even though each frame takes the
+                # tree a moment: bulb i is due at (i + 1) / lit of the way; if behind, light all that are due
+                duration = min(CLIMB_STEP * lit, CLIMB_MAX)
+                loop = asyncio.get_running_loop()
+                start, done = loop.time(), 0
                 self.on_climb(True)
-                for i in range(lit):
-                    frame[i] = RED if i % 2 == 0 else GREEN
-                    await self._show(list(frame), step)
+                while done < lit:
+                    due = max(done + 1, min(lit, int((loop.time() - start) / duration * lit)))
+                    for i in range(done, due):
+                        frame[i] = RED if i % 2 == 0 else GREEN
+                    done = due
+                    await self.c.set_pixels(list(frame))
+                    wait = start + duration * (done + 1) / lit - loop.time()
+                    if done < lit and wait > 0:
+                        await asyncio.sleep(wait)
                 self.on_climb(False)
             # the days still to come fade up to a soft white
             for k in range(1, FADE_STEPS + 1):
