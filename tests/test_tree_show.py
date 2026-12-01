@@ -1,9 +1,10 @@
 """The countdown show and its drawing helpers, against a fake tree."""
 import asyncio
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import async_mock_service
 
 from custom_components.showhome import tree as T
 from custom_components.showhome import tree_show as S
@@ -64,7 +65,7 @@ async def test_countdown_fills_flashes_holds_clears_and_restores(fast):
     dimmed = {S.scale(S.RED, 0.12), S.scale(S.GREEN, 0.12)}  # the bands dimmed behind a number
     assert not any(dimmed & set(f) for f in c.frames)  # no number: too few bulbs to read one (Pete, 2026-11-30)
     assert c.frames[-1].count(S.OFF) == T.LIGHTS  # cleared
-    assert c.calls == [("mode", 6)] and done == [1]
+    assert c.calls[-1] == ("mode", 6) and done == [1]  # back to what it was doing
 
 
 async def test_christmas_eve_lights_everything(fast):
@@ -89,7 +90,21 @@ async def test_countdown_action_starts_the_show(hass: HomeAssistant, tree):  # n
     with patch("custom_components.showhome.tree_device.TreeDevice.start_countdown") as start:
         await hass.services.async_call("showhome", "countdown", {
             "entity_id": "light.holiday_tree", "days_left": 7, "hold_minutes": 2}, blocking=True)
-    start.assert_called_once_with(7, 24, 2.0)
+    start.assert_called_once_with(7, 24, 2.0, None)
+
+
+async def test_countdown_plays_the_jingle_only_while_the_bulbs_fill(hass: HomeAssistant, tree, fast):  # noqa: F811
+    await setup(hass)
+    played = async_mock_service(hass, "media_player", "play_media")
+    stopped = async_mock_service(hass, "media_player", "media_stop")
+    with patch.object(T.TreeClient, "set_pixels", new=AsyncMock()):
+        await hass.services.async_call("showhome", "countdown", {
+            "entity_id": "light.holiday_tree", "days_left": 22, "hold_minutes": 0,
+            "media_player": "media_player.tablet"}, blocking=True)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert played[0].data["entity_id"] == "media_player.tablet"
+    assert played[0].data["media_content_id"].endswith("/showhome_static/jingle.wav")
+    assert stopped[0].data["entity_id"] == "media_player.tablet"
 
 
 async def test_flash_restores(fast):
@@ -156,4 +171,38 @@ async def test_climb_lights_one_bulb_at_a_time_alternating_red_green(fast):
         assert frame[k - 1] == (S.RED if (k - 1) % 2 == 0 else S.GREEN)
         assert all(col == S.OFF for col in frame[lit:])
     hold = show._countdown_frame(2)
-    assert hold[0] == S.RED and hold[1] == S.GREEN and hold[lit] == S.WARM_DIM
+    assert hold[0] == S.RED and hold[1] == S.GREEN and hold[lit] == S.SOFT_WHITE
+
+
+async def test_after_the_fill_the_rest_fades_to_soft_white_no_gold(fast):
+    """Pete, 2026-11-30: no gold flash; the bulbs still off fade up to a dim white and stay for the hold."""
+    c = FakeClient()
+    climbing = []
+    show = S.Countdown(c, {}, days_left=22, hold=1, on_climb=climbing.append)
+    await show.run()
+    lit = sum(1 for b in show.band if b < 2)
+    assert not any(S.GOLD in f for f in c.frames)
+    hold = show._countdown_frame(2)
+    assert hold[lit] == S.SOFT_WHITE and hold[0] == S.RED
+    fade = [f[lit] for f in c.frames[1 + lit:] if f[0] == S.RED]
+    levels = [sum(col) for col in fade[:fade.index(S.SOFT_WHITE) + 1]]
+    assert levels[0] < levels[-1] and levels == sorted(levels)  # it rises
+    assert climbing == [True, False]
+
+
+async def test_jingle_file_is_written(tmp_path):
+    from custom_components.showhome.sounds import write_jingle
+    out = tmp_path / "jingle.wav"
+    write_jingle(out)
+    import wave
+    with wave.open(str(out)) as w:
+        assert 25 < w.getnframes() / w.getframerate() < 40
+
+
+async def test_countdown_closes_with_a_random_christmas_effect_then_restores(fast):
+    """Pete, 2026-11-30: after the hold, a random Christmas mode for a minute, then the original preset."""
+    c = FakeClient()
+    await S.Countdown(c, {}, days_left=22, hold=1).run()
+    finale, back = c.calls
+    assert finale[0] == "mode" and finale[1] in S.FINALE_EFFECTS
+    assert back == ("mode", 6)

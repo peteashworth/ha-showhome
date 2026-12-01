@@ -2,3 +2,4 @@ __pycache__/
 .pytest_cache/
 *.pyc
 chime.wav
+jingle.wav

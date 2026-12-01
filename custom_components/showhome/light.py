@@ -43,6 +43,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry,
             vol.Optional("target_date"): cv.date,
             vol.Optional("days", default=24): vol.All(int, vol.Range(1, 60)),
             vol.Optional("hold_minutes", default=5): vol.All(vol.Coerce(float), vol.Range(0, 120)),
+            vol.Optional("media_player"): cv.entity_id,
         }, "async_countdown")
     entity_platform.async_get_current_platform().async_register_entity_service(
         "tree_show", {
@@ -172,7 +173,8 @@ class TreeLight(TreeEntity, LightEntity):
         await self.dev.power(False)
 
     async def async_countdown(self, days: int = 24, hold_minutes: float = 5,
-                              days_left: int | None = None, target_date: dt.date | None = None) -> None:
+                              days_left: int | None = None, target_date: dt.date | None = None,
+                              media_player: str | None = None) -> None:
         """The countdown show: one band of the tree per day, filling up to the target (Christmas Eve)."""
         if days_left is None:
             today = dt_util.now().date()
@@ -180,7 +182,7 @@ class TreeLight(TreeEntity, LightEntity):
             days_left = (target - today).days
         if days_left < 0:
             return  # the day has passed
-        self.dev.start_countdown(days_left, days, hold_minutes)
+        self.dev.start_countdown(days_left, days, hold_minutes, media_player)
 
     async def async_tree_show(self, show: str, colors: list | None = None, seconds: float | None = None) -> None:
         """A short show for games and moments; the tree goes back to its effect afterwards."""

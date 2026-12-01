@@ -25,6 +25,10 @@ countdown:
         number:
           min: 0
           max: 366
+    media_player:
+      selector:
+        entity:
+          domain: media_player
 tree_show:
   target:
     entity:

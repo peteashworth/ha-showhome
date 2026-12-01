@@ -19,11 +19,16 @@ OFF: RGB = (0, 0, 0)
 WHITE: RGB = (255, 255, 255)
 GOLD: RGB = (255, 170, 30)
 WARM_DIM: RGB = (22, 12, 4)
+SOFT_WHITE: RGB = (70, 70, 62)  # the days still to come, during the countdown hold
 RED: RGB = (255, 0, 0)
 GREEN: RGB = (0, 200, 0)
 FPS = 6
 CLIMB_STEP = 0.4  # seconds per bulb while the countdown fills
 CLIMB_MAX = 30  # ...but the whole fill takes at most this long
+FADE_STEPS, FADE_SECONDS = 12, 3.0
+# the countdown's closer: one of these, in Christmas colours, for FINALE_SECONDS before the tree goes back
+FINALE_EFFECTS = {1: "Sparkle", 5: "Snake", 6: "Twinkle", 7: "Fireworks", 10: "Waves", 16: "Color band", 18: "Alternate"}
+FINALE_SECONDS = 60
 
 def combine(tree_map: dict, n: int) -> list[dict | None]:
     """One position per bulb as seen from the front: {x, y, back, guess} or None (same as the panel)."""
@@ -82,11 +87,14 @@ def scale(c: RGB, f: float) -> RGB:
 
 
 class Countdown:
-    """The 7 PM show: climb to today's level, flash the new band, hold, clear, restore."""
+    """The 7 PM show: fill bulb by bulb to today, fade the days to come to soft white, hold, clear, a random
+    Christmas effect for a minute, then back to what the tree was doing."""
 
     def __init__(self, client: T.TreeClient, tree_map: dict, days_left: int, total: int = 24,
-                 hold: float = 300, on_done: Callable[[], None] | None = None) -> None:
+                 hold: float = 300, on_done: Callable[[], None] | None = None,
+                 on_climb: Callable[[bool], None] | None = None) -> None:
         self.c, self.n = client, T.LIGHTS
+        self.on_climb = on_climb or (lambda _climbing: None)
         self.total = total
         self.days = max(0, days_left)
         self.lit = max(0, min(total, total - self.days))
@@ -95,7 +103,7 @@ class Countdown:
         self.on_done = on_done
 
     def _countdown_frame(self, upto: int, dim: float = 1.0) -> list[RGB]:
-        return [scale(RED if i % 2 == 0 else GREEN, dim) if self.band[i] < upto else WARM_DIM
+        return [scale(RED if i % 2 == 0 else GREEN, dim) if self.band[i] < upto else SOFT_WHITE
                 for i in range(self.n)]
 
     async def _show(self, frame: list[RGB], seconds: float = 0) -> None:
@@ -115,18 +123,16 @@ class Countdown:
             lit = sum(1 for b in self.band if b < self.lit)
             step = min(CLIMB_STEP, CLIMB_MAX / lit) if lit else 0
             frame = [OFF] * self.n
-            for i in range(lit):
-                frame[i] = RED if i % 2 == 0 else GREEN
-                await self._show(list(frame), step)
-            # tonight's band flashes gold
-            if self.lit:
-                for k in range(6):
-                    frame = self._countdown_frame(self.lit - 1)
-                    if k % 2 == 0:
-                        for i in range(self.n):
-                            if self.band[i] == self.lit - 1:
-                                frame[i] = GOLD
-                    await self._show(frame, 0.35)
+            if lit:
+                self.on_climb(True)
+                for i in range(lit):
+                    frame[i] = RED if i % 2 == 0 else GREEN
+                    await self._show(list(frame), step)
+                self.on_climb(False)
+            # the days still to come fade up to a soft white
+            for k in range(1, FADE_STEPS + 1):
+                await self._show(frame[:lit] + [scale(SOFT_WHITE, k / FADE_STEPS)] * (self.n - lit),
+                                 FADE_SECONDS / FADE_STEPS)
             if self.days == 0:  # Christmas Eve: the whole tree sparkles
                 for _ in range(FPS * 12):
                     await self._show([random.choice((RED, GREEN, WHITE, GOLD)) if random.random() < 0.6
@@ -141,6 +147,10 @@ class Countdown:
                     if self.band[i] >= b:
                         frame[i] = OFF
                 await self._show(frame, 0.12)
+            fx = random.choice(list(FINALE_EFFECTS))
+            _LOG.debug("Countdown: closing with %s", FINALE_EFFECTS[fx])
+            await self.c.set_mode(fx, colors=T.PALETTES["Christmas"])
+            await asyncio.sleep(FINALE_SECONDS)
         except asyncio.CancelledError:
             cancelled = True  # someone changed the tree meanwhile: leave their change alone
             _LOG.info("Countdown stopped early (the tree was changed)")

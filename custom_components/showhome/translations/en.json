@@ -15,7 +15,7 @@
   "services": {
     "countdown": {
       "name": "Countdown show",
-      "description": "Plays the countdown on a Wi-Fi tree: one band of the tree lights per day until the target date, today's band flashes, the number of days left is drawn on the tree, it holds, then the tree goes back to what it was doing.",
+      "description": "Plays the countdown on a Wi-Fi tree: the bulbs fill one by one, red and green, up to today (an equal run of the string per day), the days still to come fade up to a soft white, it holds, then the tree goes back to what it was doing.",
       "fields": {
         "target_date": {
           "name": "Target date",
@@ -32,6 +32,10 @@
         "days_left": {
           "name": "Days left",
           "description": "Override the number of days left (for testing)."
+        },
+        "media_player": {
+          "name": "Media player",
+          "description": "Plays a jingle here while the bulbs fill, and stops it when they're done."
         }
       }
     },

@@ -8,12 +8,14 @@ from datetime import timedelta
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from . import tree as T
 from .tree_show import Countdown, Flash
 
 _LOG = logging.getLogger(__name__)
+JINGLE_URL = "/showhome_static/jingle.wav"  # written by sounds.write_jingle at setup
 POLL = timedelta(seconds=30)  # the tree reports its real state, so keep HA in step with the app
 
 
@@ -50,12 +52,41 @@ class TreeDevice(DataUpdateCoordinator[T.TreeState]):
         if self._show and not self._show.done() and self._show is not asyncio.current_task():
             self._show.cancel()
 
-    def start_countdown(self, days_left: int, total: int, hold_minutes: float) -> None:
-        """Play the countdown show in the background; any other command to the tree stops it."""
+    def start_countdown(self, days_left: int, total: int, hold_minutes: float,
+                        media_player: str | None = None) -> None:
+        """Play the countdown show in the background; any other command to the tree stops it.
+
+        With a media player, the jingle plays on it while the bulbs fill and stops when they're done.
+        """
         self._stop_show()
         show = Countdown(self.client, self.tree_map(), days_left, total, hold_minutes * 60,
-                         on_done=lambda: self.async_set_updated_data(self.client.state))
+                         on_done=lambda: self.async_set_updated_data(self.client.state),
+                         on_climb=self._jingle(media_player))
         self._show = self.hass.async_create_background_task(show.run(), f"{self.label} countdown")
+
+    def _jingle(self, media_player: str | None) -> Callable[[bool], None] | None:
+        if not media_player:
+            return None
+        try:
+            base = get_url(self.hass, prefer_external=False)
+        except NoURLAvailableError:
+            base = ""
+
+        def on_climb(climbing: bool) -> None:
+            if climbing:
+                call = ("play_media", {"entity_id": media_player, "media_content_type": "music",
+                                       "media_content_id": f"{base}{JINGLE_URL}"})
+            else:
+                call = ("media_stop", {"entity_id": media_player})
+            self.hass.async_create_task(self._media(*call))
+
+        return on_climb
+
+    async def _media(self, service: str, data: dict) -> None:
+        try:
+            await self.hass.services.async_call("media_player", service, data, blocking=True)
+        except Exception as err:  # noqa: BLE001 - the lights carry on without the music
+            _LOG.warning("Countdown jingle %s failed: %s", service, err)
 
     def start_show(self, show: str, colors: list | None = None, seconds: float | None = None) -> None:
         """A short show (shimmer/glow/sparkle/champion/goodbye) in the background; then the tree goes back."""
