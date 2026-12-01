@@ -82,7 +82,7 @@ class TreeDevice(DataUpdateCoordinator[T.TreeState]):
         await self.run(self.client.power(on))
 
     async def set_mode(self, mode: int | None = None, **kw) -> None:
-        await self.run(self.client.set_mode(self.state.mode if mode is None else mode, **kw))
+        await self.run(self.client.set_mode(self.state.effect if mode is None else mode, **kw))
 
     async def shutdown(self) -> None:
         self._stop_show()

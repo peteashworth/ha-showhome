@@ -156,7 +156,8 @@ def parse_discovery(packet: bytes) -> tuple[str, str] | None:
 @dataclass
 class TreeState:
     on: bool = False
-    mode: int = 0
+    mode: int = 0  # what the tree reports: an effect, or a drawing mode after pixels/sections
+    effect: int = 0  # the last real effect, which is what "back to normal" means
     speed: dict[int, int] = field(default_factory=dict)
     bright: dict[int, int] = field(default_factory=dict)
     option: dict[int, int] = field(default_factory=dict)
@@ -257,6 +258,8 @@ class TreeClient:
             if m == 0xF0:
                 m = r[9] | 0x80
             self.state.on, self.state.mode = not (m & 0x80), m & 0x1F
+            if self.state.mode in EFFECT_BY_MODE:
+                self.state.effect = self.state.mode
         await self.refresh_mode(self.state.mode)
         return self.state
 
@@ -292,6 +295,8 @@ class TreeClient:
         if not s.on:
             await self._command(CMD_SWITCH, b"\x01")
         s.on, s.mode = True, mode
+        if mode in EFFECT_BY_MODE:
+            s.effect = mode
         s.speed[mode], s.bright[mode], s.option[mode], s.colors[mode] = speed, bright, option, list(colors)
 
 
@@ -308,8 +313,8 @@ class TreeClient:
     async def set_sections(self, sections: list[tuple[int, int, tuple[int, int, int]]]) -> None:
         """[(first LED, last LED, rgb)], applied in order.
 
-        Seen on firmware 0.2.22: only the first two ranges of a packet take effect ("all off" + one
-        bulb works, which is what mapping uses). For anything richer use set_pixels.
+        Unreliable on firmware 0.2.22: at first two ranges per packet took effect, later only the first
+        (the tree went dark instead of lighting one bulb). Mapping and drawing use set_pixels instead.
         """
         for i in range(0, len(sections), SECTIONS_PER_PACKET):
             data = bytearray()

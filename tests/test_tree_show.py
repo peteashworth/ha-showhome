@@ -39,7 +39,7 @@ def test_number_is_drawn_on_front_bulbs():
 class FakeClient:
     def __init__(self):
         self.frames, self.calls = [], []
-        self.state = T.TreeState(on=True, mode=6)
+        self.state = T.TreeState(on=True, mode=6, effect=6)
 
     async def set_pixels(self, colors):
         self.frames.append(list(colors))
@@ -136,3 +136,10 @@ async def test_tree_show_action(hass: HomeAssistant, tree):  # noqa: F811
         await hass.services.async_call("showhome", "tree_show", {
             "entity_id": "light.holiday_tree", "show": "glow", "colors": [[255, 0, 0]], "seconds": 3}, blocking=True)
     start.assert_called_once_with("glow", [(255, 0, 0)], 3.0)
+
+
+async def test_flash_after_drawing_restores_the_last_effect(fast):
+    c = FakeClient()
+    c.state.mode = 0x19  # pixels, e.g. right after the Map or Draw tab
+    await S.Flash(c, {}, "glow").run()
+    assert c.calls == [("mode", 6)]

@@ -135,7 +135,7 @@ class Countdown:
 
     async def run(self) -> None:
         st = self.c.state
-        before = dict(on=st.on, mode=st.mode)
+        before = dict(on=st.on, mode=st.effect)
         cancelled = False
         _LOG.info("Countdown: %s days left, %s of %s bands, hold %ss (tree was %s, effect %s)",
                   self.days, self.lit, self.total, self.hold, "on" if st.on else "off", st.mode)
@@ -229,7 +229,7 @@ class Flash:
 
     async def run(self) -> None:
         st = self.c.state
-        before = dict(on=st.on, mode=st.mode)
+        before = dict(on=st.on, mode=st.effect)
         cancelled = False
         try:
             if self.show == "shimmer":

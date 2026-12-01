@@ -42,6 +42,8 @@ class FakeTree:
                 raise T.TreeError("no answer")
             st = client.state
             st.on, st.mode = True, mode
+            if mode in T.EFFECT_BY_MODE:
+                st.effect = mode
             if "colors" in kw:
                 st.colors[mode] = list(kw["colors"])
             if "speed" in kw:

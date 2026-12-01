@@ -44,3 +44,17 @@ def test_mode_colour_command_layout():
         if i != 4:
             x ^= b
     assert x == inner[4]
+
+
+async def test_drawing_mode_doesnt_replace_the_last_effect():
+    """After pixels/sections the tree reports a drawing mode; "back to normal" must still know the effect."""
+    from unittest.mock import AsyncMock
+    c = T.TreeClient("192.0.2.1", "cc:50:e3:70:a5:5d")
+    c.state.mode = c.state.effect = 6  # Twinkle
+    status = bytes([0, 0, 0, 0, 0, 0x81, 0, 0, 0x19, 0])  # the tree's reply while it shows pixels
+    c._command = AsyncMock(side_effect=[status, b""])
+    await c.refresh()
+    assert c.state.mode == 0x19 and c.state.effect == 6
+    c._command = AsyncMock(return_value=b"")
+    await c.set_mode(9)
+    assert c.state.effect == 9

@@ -68,3 +68,13 @@ def test_section_packets_split_at_35():
     sent.clear()
     asyncio.run(c.set_pixels([(9, 9, 9)] * 300))
     assert sent == [(T.CMD_PIXELS_A, 600), (T.CMD_PIXELS_B, 300)]
+
+
+async def test_resume_goes_back_to_the_last_effect_not_the_drawing(hass, panel, hass_ws_client):
+    dev = tree_api._trees(hass)[MAC]
+    dev.client.state.mode, dev.client.state.effect = 0x19, 6
+    with patch.object(T.TreeClient, "set_mode", new=AsyncMock()) as sm:
+        ws = await hass_ws_client(hass)
+        await ws.send_json({"id": 1, "type": "showhome/tree/resume", "mac": MAC})
+        assert (await ws.receive_json())["success"]
+    assert sm.await_args.args[0] == 6

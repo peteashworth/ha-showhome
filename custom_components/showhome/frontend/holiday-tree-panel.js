@@ -303,8 +303,8 @@ class HolidayTreePanel extends HTMLElement {
     this._abort = true;
   }
 
-  async _lights(sections) {
-    await this._hass.callWS({ type: "showhome/tree/sections", mac: this.mac, sections });
+  async _lights(colors) { // one colour per bulb: the tree's multi-range "sections" command only applies its first range
+    await this._hass.callWS({ type: "showhome/tree/pixels", mac: this.mac, colors });
   }
 
   async _runMapping() {
@@ -326,14 +326,16 @@ class HolidayTreePanel extends HTMLElement {
     const prog = f => { const el = this.shadowRoot.getElementById("prog"); if (el) el.style.width = `${Math.round(f * 100)}%`; };
 
     const points = new Array(n).fill(null);
+    const all = c => new Array(n).fill(c);
+    const only = i => { const f = all(BLACK); f[i] = [255, 255, 255]; return f; };
     try {
       status("Turning everything off…");
-      await this._lights([[0, n - 1, BLACK]]);
+      await this._lights(all(BLACK));
       await sleep(900);
       let dark = average([grab(), (await sleep(80), grab()), (await sleep(80), grab())]);
       for (let i = 0; i < n; i++) {
         if (this._abort) throw new Error("stopped");
-        await this._lights([[0, n - 1, BLACK], [i, i, [255, 255, 255]]]);
+        await this._lights(only(i));
         await sleep(MAP_SETTLE_MS);
         const f = grab();
         const hit = brightest(f, dark, W, H);
@@ -342,7 +344,7 @@ class HolidayTreePanel extends HTMLElement {
           og.fillStyle = "#4f4"; og.beginPath(); og.arc(hit.x, hit.y, 2.5, 0, 7); og.fill();
         }
         if (i % 50 === 49) { // the camera's exposure drifts; refresh the dark reference now and then
-          await this._lights([[0, n - 1, BLACK]]);
+          await this._lights(all(BLACK));
           await sleep(MAP_SETTLE_MS);
           dark = grab();
         }
@@ -350,7 +352,7 @@ class HolidayTreePanel extends HTMLElement {
         status(`Bulb ${i + 1} of ${n} — found ${points.filter(p => p).length}`);
       }
       status("Taking a photo of the tree…");
-      await this._lights([[0, n - 1, [90, 60, 25]]]);
+      await this._lights(all([90, 60, 25]));
       await sleep(1200);
       const photo = snapshot(video, 900);
       await this._hass.callWS({ type: "showhome/tree/map/save", mac: this.mac, side, points, photo });
