@@ -22,6 +22,8 @@ WARM_DIM: RGB = (22, 12, 4)
 RED: RGB = (255, 0, 0)
 GREEN: RGB = (0, 200, 0)
 FPS = 6
+CLIMB_STEP = 0.4  # seconds per bulb while the countdown fills
+CLIMB_MAX = 30  # ...but the whole fill takes at most this long
 
 def combine(tree_map: dict, n: int) -> list[dict | None]:
     """One position per bulb as seen from the front: {x, y, back, guess} or None (same as the panel)."""
@@ -93,7 +95,7 @@ class Countdown:
         self.on_done = on_done
 
     def _countdown_frame(self, upto: int, dim: float = 1.0) -> list[RGB]:
-        return [scale(RED if self.band[i] % 2 == 0 else GREEN, dim) if self.band[i] < upto else WARM_DIM
+        return [scale(RED if i % 2 == 0 else GREEN, dim) if self.band[i] < upto else WARM_DIM
                 for i in range(self.n)]
 
     async def _show(self, frame: list[RGB], seconds: float = 0) -> None:
@@ -109,13 +111,13 @@ class Countdown:
                   self.days, self.lit, self.total, self.hold, "on" if st.on else "off", st.mode)
         try:
             await self._show([OFF] * self.n, 0.8)
-            # climb: each band fills in turn with a white sparkle at its leading edge
-            for b in range(self.lit):
-                frame = self._countdown_frame(b)
-                for i in range(self.n):
-                    if self.band[i] == b:
-                        frame[i] = WHITE if random.random() < 0.35 else GOLD
-                await self._show(frame, 1 / FPS * 2)
+            # climb: one bulb at a time from the plug end, red/green alternating; slow, but at most ~30 s
+            lit = sum(1 for b in self.band if b < self.lit)
+            step = min(CLIMB_STEP, CLIMB_MAX / lit) if lit else 0
+            frame = [OFF] * self.n
+            for i in range(lit):
+                frame[i] = RED if i % 2 == 0 else GREEN
+                await self._show(list(frame), step)
             # tonight's band flashes gold
             if self.lit:
                 for k in range(6):

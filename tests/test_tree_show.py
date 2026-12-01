@@ -142,3 +142,18 @@ def test_bulb_goes_to_the_side_that_saw_it_brighter():
     assert out[0]["back"] is True       # the back saw it 180 vs 40 from the front
     assert out[1]["back"] is False and out[1]["x"] == 0.2
     assert out[2]["back"] is False      # old maps without strengths: front wins, as before
+
+
+async def test_climb_lights_one_bulb_at_a_time_alternating_red_green(fast):
+    """Pete, 2026-11-30: fill slowly, bulb by bulb, red/green alternating."""
+    c = FakeClient()
+    show = S.Countdown(c, {}, days_left=22, hold=1)  # Dec 2: two bands
+    await show.run()
+    lit = sum(1 for b in show.band if b < 2)
+    climb = c.frames[1:1 + lit]
+    for k, frame in enumerate(climb, 1):
+        assert [col != S.OFF for col in frame[:lit]] == [True] * k + [False] * (lit - k)
+        assert frame[k - 1] == (S.RED if (k - 1) % 2 == 0 else S.GREEN)
+        assert all(col == S.OFF for col in frame[lit:])
+    hold = show._countdown_frame(2)
+    assert hold[0] == S.RED and hold[1] == S.GREEN and hold[lit] == S.WARM_DIM
