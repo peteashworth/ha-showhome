@@ -103,7 +103,7 @@ def ws_map_get(hass, connection, msg) -> None:
 @websocket_api.websocket_command({
     vol.Required("type"): "showhome/tree/map/save", vol.Required("mac"): str,
     vol.Required("side"): vol.In(SIDES),
-    vol.Required("points"): [vol.Any(None, vol.All([vol.Coerce(float)], vol.Length(2, 2)))],
+    vol.Required("points"): [vol.Any(None, vol.All([vol.Coerce(float)], vol.Length(2, 3)))],  # x, y and (newer maps) how bright it looked
     vol.Optional("photo"): vol.Any(None, str)})
 @websocket_api.require_admin
 @websocket_api.async_response

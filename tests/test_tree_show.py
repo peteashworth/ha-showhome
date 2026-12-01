@@ -143,3 +143,13 @@ async def test_flash_after_drawing_restores_the_last_effect(fast):
     c.state.mode = 0x19  # pixels, e.g. right after the Map or Draw tab
     await S.Flash(c, {}, "glow").run()
     assert c.calls == [("mode", 6)]
+
+
+def test_bulb_goes_to_the_side_that_saw_it_brighter():
+    """A back bulb shining through the branches is seen from the front too, but dimmer."""
+    tree_map = {"front": {"points": [[0.5, 0.5, 40], [0.2, 0.2, 200], [0.3, 0.3]]},
+                "back": {"points": [[0.4, 0.5, 180], [0.8, 0.2, 60], [0.6, 0.3]]}}
+    out = S.combine(tree_map, 3)
+    assert out[0]["back"] is True       # the back saw it 180 vs 40 from the front
+    assert out[1]["back"] is False and out[1]["x"] == 0.2
+    assert out[2]["back"] is False      # old maps without strengths: front wins, as before

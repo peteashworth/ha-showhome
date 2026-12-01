@@ -341,7 +341,7 @@ class HolidayTreePanel extends HTMLElement {
         const f = grab();
         const hit = brightest(greenRise(f, dark), W, H);
         if (hit) {
-          points[i] = [hit.x / W, hit.y / H];
+          points[i] = [hit.x / W, hit.y / H, Math.round(hit.strength)];
           og.fillStyle = "#4f4"; og.beginPath(); og.arc(hit.x, hit.y, 2.5, 0, 7); og.fill();
         }
         if (i % 50 === 49) { // the camera's exposure drifts; refresh the dark reference now and then
@@ -407,7 +407,7 @@ function brightest(rise, W, H) {
       const d = rise[y * W + x];
       if (d >= cut) { sx += x * d; sy += y * d; sw += d; }
     }
-  return { x: sx / sw, y: sy / sw };
+  return { x: sx / sw, y: sy / sw, strength: best };
 }
 
 function snapshot(video, maxW) {
@@ -431,8 +431,10 @@ function combine(map, n) {
   };
   const fb = box(front) || box(back), bb = box(back);
   const out = new Array(n).fill(null);
+  // Seen from both sides? It's on the side that saw it brighter (shining through the branches is dimmer).
+  const backWins = (f, b) => f && b && f[2] != null && b[2] != null && b[2] > f[2];
   for (let i = 0; i < n; i++) {
-    if (front[i]) out[i] = { x: front[i][0], y: front[i][1], back: false };
+    if (front[i] && !backWins(front[i], back[i])) out[i] = { x: front[i][0], y: front[i][1], back: false };
     else if (back[i] && fb && bb) out[i] = {
       x: fb.x0 + (1 - (back[i][0] - bb.x0) / bb.w) * fb.w,
       y: fb.y0 + ((back[i][1] - bb.y0) / bb.h) * fb.h, back: true };

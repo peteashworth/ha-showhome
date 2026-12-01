@@ -85,3 +85,10 @@ async def test_panel_script_url_changes_with_the_script(hass, panel):
     url = panel.call_args.kwargs["module_url"]
     assert url.startswith("/showhome_static/holiday-tree-panel.js?v=")
     assert url.split("?v=")[1] == tree_api.panel_version()
+
+
+async def test_map_points_may_carry_strength(hass, panel, hass_ws_client):
+    ws = await hass_ws_client(hass)
+    await ws.send_json({"id": 1, "type": "showhome/tree/map/save", "mac": MAC, "side": "back",
+                        "points": [[0.5, 0.1, 120.0], None, [0.2, 0.3]]})
+    assert (await ws.receive_json())["success"]

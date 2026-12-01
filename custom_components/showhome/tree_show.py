@@ -47,10 +47,18 @@ def combine(tree_map: dict, n: int) -> list[dict | None]:
 
     fb, bb = box(front) or box(back), box(back)
     out: list[dict | None] = [None] * n
+    def strength(p):
+        return p[2] if len(p) > 2 else None
+
     for i in range(n):
-        if i < len(front) and front[i]:
-            out[i] = {"x": front[i][0], "y": front[i][1], "back": False}
-        elif i < len(back) and back[i] and fb and bb:
+        f = front[i] if i < len(front) else None
+        b = back[i] if i < len(back) else None
+        # Seen from both sides? It's on the side that saw it brighter (shining through the branches is dimmer).
+        if f and b and strength(f) is not None and strength(b) is not None and strength(b) > strength(f):
+            f = None
+        if f:
+            out[i] = {"x": f[0], "y": f[1], "back": False}
+        elif b and fb and bb:
             out[i] = {"x": fb[0] + (1 - (back[i][0] - bb[0]) / bb[2]) * fb[2],
                       "y": fb[1] + (back[i][1] - bb[1]) / bb[3] * fb[3], "back": True}
     for i in range(n):
