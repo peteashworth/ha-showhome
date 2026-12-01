@@ -9,7 +9,8 @@ const SWATCHES = [
 ];
 const SEND_EVERY_MS = 110; // the tree takes ~8 full frames a second
 const MAP_SETTLE_MS = 220; // camera latency after a bulb changes
-const MAP_THRESHOLD = 35; // brightness rise (0-255) that counts as "this bulb lit up"
+const MAP_THRESHOLD = 30; // green rise (0-255) that counts as "this bulb lit up"
+const MAP_COLOR = [0, 254, 0]; // bulbs light green: tinsel glints and room light are white, so they barely score
 
 const css = `
   :host { display:block; height:100%; background:var(--primary-background-color); color:var(--primary-text-color);
@@ -321,13 +322,13 @@ class HolidayTreePanel extends HTMLElement {
     const g = work.getContext("2d", { willReadFrequently: true });
     mov.width = W; mov.height = H;
     const og = mov.getContext("2d");
-    const grab = () => { g.drawImage(video, 0, 0, W, H); return luma(g.getImageData(0, 0, W, H).data); };
+    const grab = () => { g.drawImage(video, 0, 0, W, H); return g.getImageData(0, 0, W, H).data.slice(); };
     const status = t => { this._mapStatus = t; const el = this.shadowRoot.getElementById("status"); if (el) el.textContent = t; };
     const prog = f => { const el = this.shadowRoot.getElementById("prog"); if (el) el.style.width = `${Math.round(f * 100)}%`; };
 
     const points = new Array(n).fill(null);
     const all = c => new Array(n).fill(c);
-    const only = i => { const f = all(BLACK); f[i] = [255, 255, 255]; return f; };
+    const only = i => { const f = all(BLACK); f[i] = MAP_COLOR; return f; };
     try {
       status("Turning everything off…");
       await this._lights(all(BLACK));
@@ -338,7 +339,7 @@ class HolidayTreePanel extends HTMLElement {
         await this._lights(only(i));
         await sleep(MAP_SETTLE_MS);
         const f = grab();
-        const hit = brightest(f, dark, W, H);
+        const hit = brightest(greenRise(f, dark), W, H);
         if (hit) {
           points[i] = [hit.x / W, hit.y / H];
           og.fillStyle = "#4f4"; og.beginPath(); og.arc(hit.x, hit.y, 2.5, 0, 7); og.fill();
@@ -378,28 +379,32 @@ const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 const hex = c => "#" + c.map(v => v.toString(16).padStart(2, "0")).join("");
 const unhex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 
-function luma(rgba) {
-  const out = new Uint8ClampedArray(rgba.length / 4);
-  for (let i = 0, j = 0; i < rgba.length; i += 4, j++) out[j] = (rgba[i] * 3 + rgba[i + 1] * 6 + rgba[i + 2]) / 10;
-  return out;
-}
-
 function average(frames) {
   const out = new Uint8ClampedArray(frames[0].length);
   for (let i = 0; i < out.length; i++) { let s = 0; for (const f of frames) s += f[i]; out[i] = s / frames.length; }
   return out;
 }
 
-// Where did it get brighter? Weighted centre of the pixels near the strongest rise, or null.
-function brightest(f, dark, W, H) {
+// How much greener each pixel got than in the dark frame (white changes add to every channel and cancel out).
+function greenRise(f, dark) {
+  const out = new Float32Array(f.length / 4);
+  for (let i = 0, j = 0; i < f.length; i += 4, j++) {
+    const r = f[i] - dark[i], g = f[i + 1] - dark[i + 1], b = f[i + 2] - dark[i + 2];
+    out[j] = g - (Math.max(r, 0) + Math.max(b, 0)) / 2;
+  }
+  return out;
+}
+
+// Where did it get greener? Weighted centre of the pixels near the strongest rise, or null.
+function brightest(rise, W, H) {
   let best = 0, bi = -1;
-  for (let i = 0; i < f.length; i++) { const d = f[i] - dark[i]; if (d > best) { best = d; bi = i; } }
+  for (let i = 0; i < rise.length; i++) if (rise[i] > best) { best = rise[i]; bi = i; }
   if (best < MAP_THRESHOLD) return null;
   const bx = bi % W, by = (bi / W) | 0, cut = best * 0.6;
   let sx = 0, sy = 0, sw = 0;
   for (let y = Math.max(0, by - 8); y < Math.min(H, by + 9); y++)
     for (let x = Math.max(0, bx - 8); x < Math.min(W, bx + 9); x++) {
-      const d = f[y * W + x] - dark[y * W + x];
+      const d = rise[y * W + x];
       if (d >= cut) { sx += x * d; sy += y * d; sw += d; }
     }
   return { x: sx / sw, y: sy / sw };

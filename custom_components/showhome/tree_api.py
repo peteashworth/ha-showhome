@@ -6,6 +6,7 @@ watches) and kept in HA's storage.
 """
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +57,11 @@ class TreeMaps:
         await self._store.async_save(self.data)
 
 
+def panel_version() -> str:
+    """Short hash of the panel script, so its URL changes whenever it does (phones cache by URL)."""
+    return hashlib.sha1((Path(__file__).parent / "frontend" / "holiday-tree-panel.js").read_bytes()).hexdigest()[:10]
+
+
 async def async_setup_panel(hass: HomeAssistant) -> None:
     """Once per HA start: static files, websocket commands and the sidebar entry."""
     if hass.data.get(f"{DOMAIN}_panel"):
@@ -69,7 +75,7 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(hass, cmd)
     await panel_custom.async_register_panel(
         hass, frontend_url_path=PANEL_URL, webcomponent_name="holiday-tree-panel",
-        module_url=f"{STATIC_URL}/holiday-tree-panel.js", sidebar_title="Holiday Tree",
+        module_url=f"{STATIC_URL}/holiday-tree-panel.js?v={await hass.async_add_executor_job(panel_version)}", sidebar_title="Holiday Tree",
         sidebar_icon="mdi:pine-tree", require_admin=False, embed_iframe=False)
 
 

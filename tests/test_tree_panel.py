@@ -78,3 +78,10 @@ async def test_resume_goes_back_to_the_last_effect_not_the_drawing(hass, panel, 
         await ws.send_json({"id": 1, "type": "showhome/tree/resume", "mac": MAC})
         assert (await ws.receive_json())["success"]
     assert sm.await_args.args[0] == 6
+
+
+async def test_panel_script_url_changes_with_the_script(hass, panel):
+    """Phones cache the panel script by URL; a new script needs a new URL or they keep the old one."""
+    url = panel.call_args.kwargs["module_url"]
+    assert url.startswith("/showhome_static/holiday-tree-panel.js?v=")
+    assert url.split("?v=")[1] == tree_api.panel_version()
