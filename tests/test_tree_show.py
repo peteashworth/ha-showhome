@@ -229,3 +229,26 @@ async def test_climb_keeps_to_the_clock_when_the_tree_is_slow():
     climb = [n for n in sent[1:] if n][: sent.index(lit) if lit in sent else None]
     assert max(climb) == lit and len(climb) < lit  # caught up by lighting several at once
     assert stamps[sent.index(lit)] - stamps[1] < 1.2  # from the first bulb, the fill took ~1 s, not 188 x 0.05 s
+
+
+async def test_countdown_signals_when_the_hold_starts(fast):
+    """Pete, 2026-11-30: Jasmine's "N more sleeps" comes once the bulbs are lit, so the show says when."""
+    c = FakeClient()
+    marks = []
+    show = S.Countdown(c, {}, days_left=22, hold=1, on_climb=lambda on: marks.append(("climb", on)),
+                       on_hold=lambda: marks.append(("hold", len(c.frames))))
+    await show.run()
+    assert [m[0] for m in marks] == ["climb", "climb", "hold"]
+    hold_at = marks[-1][1]
+    assert c.frames[hold_at - 1] == show._countdown_frame(show.lit)  # signalled with the full hold frame showing
+
+
+async def test_countdown_fires_an_event_at_the_hold(hass: HomeAssistant, tree, fast):  # noqa: F811
+    await setup(hass)
+    events = []
+    hass.bus.async_listen("showhome_countdown_holding", events.append)
+    with patch.object(T.TreeClient, "set_pixels", new=AsyncMock()):
+        await hass.services.async_call("showhome", "countdown", {
+            "entity_id": "light.holiday_tree", "days_left": 9, "hold_minutes": 0}, blocking=True)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert len(events) == 1 and events[0].data["days_left"] == 9

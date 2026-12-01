@@ -15,6 +15,7 @@ from . import tree as T
 from .tree_show import Countdown, Flash
 
 _LOG = logging.getLogger(__name__)
+EVENT_HOLDING = "showhome_countdown_holding"  # the day is lit; automations announce here
 JINGLE_URL = "/showhome_static/jingle.wav"  # written by sounds.write_jingle at setup
 POLL = timedelta(seconds=30)  # the tree reports its real state, so keep HA in step with the app
 
@@ -61,7 +62,9 @@ class TreeDevice(DataUpdateCoordinator[T.TreeState]):
         self._stop_show()
         show = Countdown(self.client, self.tree_map(), days_left, total, hold_minutes * 60,
                          on_done=lambda: self.async_set_updated_data(self.client.state),
-                         on_climb=self._jingle(media_player))
+                         on_climb=self._jingle(media_player),
+                         on_hold=lambda: self.hass.bus.async_fire(
+                             EVENT_HOLDING, {"mac": self.mac, "name": self.label, "days_left": days_left}))
         self._show = self.hass.async_create_background_task(show.run(), f"{self.label} countdown")
 
     def _jingle(self, media_player: str | None) -> Callable[[bool], None] | None:

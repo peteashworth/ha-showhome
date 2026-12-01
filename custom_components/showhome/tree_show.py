@@ -92,9 +92,11 @@ class Countdown:
 
     def __init__(self, client: T.TreeClient, tree_map: dict, days_left: int, total: int = 24,
                  hold: float = 300, on_done: Callable[[], None] | None = None,
-                 on_climb: Callable[[bool], None] | None = None) -> None:
+                 on_climb: Callable[[bool], None] | None = None,
+                 on_hold: Callable[[], None] | None = None) -> None:
         self.c, self.n = client, T.LIGHTS
         self.on_climb = on_climb or (lambda _climbing: None)
+        self.on_hold = on_hold or (lambda: None)
         self.total = total
         self.days = max(0, days_left)
         self.lit = max(0, min(total, total - self.days))
@@ -148,7 +150,9 @@ class Countdown:
                     await self._show([random.choice((RED, GREEN, WHITE, GOLD)) if random.random() < 0.6
                                       else WARM_DIM for _ in range(self.n)], 1 / FPS)
             _LOG.debug("Countdown: holding")
-            await self._show(self._countdown_frame(self.lit), self.hold)
+            await self._show(self._countdown_frame(self.lit))
+            self.on_hold()  # the day is lit: time for "N more sleeps"
+            await asyncio.sleep(self.hold)
             _LOG.debug("Countdown: clearing")
             # clear away from the top down
             for b in range(self.total - 1, -1, -1):
