@@ -23,16 +23,6 @@ RED: RGB = (255, 0, 0)
 GREEN: RGB = (0, 200, 0)
 FPS = 6
 
-# 3x5 digits, rows top to bottom
-FONT = {
-    "0": ["111", "101", "101", "101", "111"], "1": ["010", "110", "010", "010", "111"],
-    "2": ["111", "001", "111", "100", "111"], "3": ["111", "001", "111", "001", "111"],
-    "4": ["101", "101", "111", "001", "001"], "5": ["111", "100", "111", "001", "111"],
-    "6": ["111", "100", "111", "101", "111"], "7": ["111", "001", "010", "010", "010"],
-    "8": ["111", "101", "111", "101", "111"], "9": ["111", "101", "111", "001", "111"],
-}
-
-
 def combine(tree_map: dict, n: int) -> list[dict | None]:
     """One position per bulb as seen from the front: {x, y, back, guess} or None (same as the panel)."""
     front = (tree_map.get("front") or {}).get("points") or []
@@ -92,34 +82,12 @@ def bands(points: list[dict | None], n: int, count: int) -> list[int]:
     return out
 
 
-def text_mask(points: list[dict | None], text: str) -> set[int]:
-    """Bulbs (front-facing) that fall on the strokes of `text`, drawn large across the upper middle."""
-    front = [(i, p) for i, p in enumerate(points) if p and not p["back"]]
-    if len(front) < 30:
-        return set()
-    xs, ys = [p["x"] for _, p in front], [p["y"] for _, p in front]
-    x0, y0, w, h = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
-    cols = len(text) * 4 - 1  # 3 columns per digit + 1 gap
-    tw = w * (0.55 if len(text) > 1 else 0.38)
-    th = min(h * 0.55, tw * 5 / cols * 1.6)  # bulbs are sparse: stretch the font a bit tall
-    tx, ty = x0 + (w - tw) / 2, y0 + h * 0.42 - th / 2
-    hit = set()
-    for i, p in front:
-        cx, cy = (p["x"] - tx) / tw * cols, (p["y"] - ty) / th * 5
-        if not (0 <= cx < cols and 0 <= cy < 5):
-            continue
-        d, col = divmod(int(cx), 4)
-        if col < 3 and d < len(text) and FONT.get(text[d], ["000"] * 5)[int(cy)][col] == "1":
-            hit.add(i)
-    return hit
-
-
 def scale(c: RGB, f: float) -> RGB:
     return tuple(int(v * f) for v in c)
 
 
 class Countdown:
-    """The 7 PM show: climb to today's level, flash the new band, show the number, hold, clear, restore."""
+    """The 7 PM show: climb to today's level, flash the new band, hold, clear, restore."""
 
     def __init__(self, client: T.TreeClient, tree_map: dict, days_left: int, total: int = 24,
                  hold: float = 300, on_done: Callable[[], None] | None = None) -> None:
@@ -169,13 +137,6 @@ class Countdown:
                 for _ in range(FPS * 12):
                     await self._show([random.choice((RED, GREEN, WHITE, GOLD)) if random.random() < 0.6
                                       else WARM_DIM for _ in range(self.n)], 1 / FPS)
-            else:
-                mask = text_mask(self.points, str(self.days))
-                if mask:
-                    frame = self._countdown_frame(self.lit, dim=0.12)
-                    for i in mask:
-                        frame[i] = WHITE
-                    await self._show(frame, 20)
             _LOG.debug("Countdown: holding")
             await self._show(self._countdown_frame(self.lit), self.hold)
             _LOG.debug("Countdown: clearing")

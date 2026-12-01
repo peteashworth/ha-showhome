@@ -29,13 +29,6 @@ def test_bands_follow_height_with_a_map():
     assert b[299] == 0  # bottom row is the bottom band
 
 
-def test_number_is_drawn_on_front_bulbs():
-    pts = S.combine(grid_map(40, 30), 301)
-    one = S.text_mask(pts, "1")
-    eight = S.text_mask(pts, "8")
-    assert one and eight and len(eight) > len(one)
-
-
 class FakeClient:
     def __init__(self):
         self.frames, self.calls = [], []
@@ -64,7 +57,7 @@ def fast():
         yield
 
 
-async def test_countdown_fills_flashes_draws_holds_clears_and_restores(fast):
+async def test_countdown_fills_flashes_holds_clears_and_restores(fast):
     c = FakeClient()
     done = []
     show = S.Countdown(c, grid_map(40, 30), days_left=23, hold=300, on_done=lambda: done.append(1))
@@ -73,7 +66,8 @@ async def test_countdown_fills_flashes_draws_holds_clears_and_restores(fast):
     hold = show._countdown_frame(1)  # December 1: 1 of 24 bands
     assert hold in c.frames
     assert 0 < sum(1 for col in hold if col in (S.RED, S.GREEN)) < T.LIGHTS / 10
-    assert any(S.WHITE in f for f in c.frames)  # the number
+    dimmed = {S.scale(S.RED, 0.12), S.scale(S.GREEN, 0.12)}  # the bands dimmed behind a number
+    assert not any(dimmed & set(f) for f in c.frames)  # no number: too few bulbs to read one (Pete, 2026-11-30)
     assert c.frames[-1].count(S.OFF) == T.LIGHTS  # cleared
     assert c.calls == [("mode", 6)] and done == [1]
 
