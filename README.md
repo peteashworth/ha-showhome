@@ -53,7 +53,7 @@ If a `light.tree_star` exists (a Surplife/Zengge BLE star through the
 [lednetwf_ble](https://github.com/8none1/lednetwf_ble) integration), it plays along with the tree:
 
 - **Follows the tree.** When the tree's effect, palette, brightness or power changes, the star switches
-  to a matching 30-LED animation (e.g. Twinkle -> blinking palette dots, Waves -> moving stripes,
+  to a matching 30-LED animation (e.g. Twinkle and Sparkle -> the star's "Night of fireflies" twinkle, Waves -> moving stripes,
   Fireworks -> the star's own fireworks). Turn this off with `switch.star_follows_tree`.
 - **Joins the shows.** The countdown (red/green chase while the tree fills, gold while it holds, a
   comet while it clears, then the finale's look) and the short tree shows.

@@ -23,6 +23,8 @@ WARM_DIM: RGB = (40, 22, 6)
 RED: RGB = (255, 0, 0)
 GREEN: RGB = (0, 200, 0)
 ICE: RGB = (90, 160, 255)
+# The star's own twinkle (point by point); its "blink" zone animation flashes the whole star on/off.
+FIREFLIES = "Night of fireflies"
 
 
 @dataclass(frozen=True)
@@ -79,7 +81,7 @@ STAR_SHOWS: dict[str, Look] = {
     "comet": _zones(comet(WHITE, 8), "loop_right", 85),
     "gold": _zones(_fill([GOLD, GOLD, (255, 120, 10)]), "breath", 30),
     "candy": _zones(stripes([RED, WHITE], 3), "loop_right", 45),
-    "shimmer": _zones(dots([GOLD, WHITE], 2), "blink", 70),
+    "shimmer": Look(builtin=FIREFLIES),
     "fireworks": Look(builtin="Fantasy Fireworks"),
     "burst": _zones(_fill([WHITE]), "blink", 95),
     "ice": _zones(stripes([ICE, WHITE, (40, 80, 200)], 2), "back_and_forth", 35),
@@ -87,9 +89,9 @@ STAR_SHOWS: dict[str, Look] = {
 
 # tree effect -> how the star echoes it, given the tree's palette (already 0-255)
 _TREE = {
-    "Sparkle": lambda p: _zones(dots(p, 2), "blink", 75),
-    "Twinkle": lambda p: _zones(dots(p, 3), "blink", 45),
-    "Snow": lambda p: _zones(dots([WHITE, ICE], 3, (10, 14, 30)), "blink", 35),
+    "Sparkle": lambda p: Look(builtin=FIREFLIES),
+    "Twinkle": lambda p: Look(builtin=FIREFLIES),
+    "Snow": lambda p: _zones(dots([WHITE, ICE], 3, (10, 14, 30)), "marquee_left", 25),
     "Waves": lambda p: _zones(stripes(p, 3), "loop_right", 40),
     "Snake": lambda p: _zones(stripes(p, 5), "loop_right", 60),
     "Horizontal": lambda p: _zones(stripes(p, 4), "loop_left", 40),

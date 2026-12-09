@@ -10,7 +10,7 @@ from custom_components.showhome import tree as T
 from custom_components.showhome.star_link import STAR_ENTITY, StarLink
 
 
-def tree_state(on=True, mode=6, colors=None, bright=4):
+def tree_state(on=True, mode=10, colors=None, bright=4):
     return T.TreeState(on=on, mode=mode, effect=mode if mode in T.EFFECT_BY_MODE else 0,
                        bright={mode: bright}, colors={mode: colors or [(0xFE, 0, 0), (0, 0xFE, 0)]})
 
@@ -51,10 +51,10 @@ async def test_follows_the_tree_once_per_change(hass, calls, link):
     link.tree_changed(tree_state())  # the 30 s poll: nothing new, no flicker
     await hass.async_block_till_done()
     assert len(calls["zones"]) == 1
-    assert calls["zones"][0].data["effect"] == "blink"  # Twinkle
-    link.tree_changed(tree_state(mode=10))  # Waves
+    assert calls["zones"][0].data["speed"] == 40  # Waves
+    link.tree_changed(tree_state(mode=5))  # Waves
     await hass.async_block_till_done()
-    assert len(calls["zones"]) == 2 and calls["zones"][1].data["effect"] == "loop_right"
+    assert len(calls["zones"]) == 2 and calls["zones"][1].data["speed"] == 60  # Snake
 
 
 async def test_tree_brightness_carries_over(hass, calls, link):
@@ -94,7 +94,7 @@ async def test_follow_switch(hass, calls, link):
     assert not calls["zones"]
     link.set_following(True)  # catches up with what the tree is doing now
     await hass.async_block_till_done()
-    assert calls["zones"][-1].data["effect"] == "blink"
+    assert calls["zones"][-1].data["speed"] == 40
 
 
 async def test_show_then_back_to_following(hass, calls, link):
@@ -102,13 +102,13 @@ async def test_show_then_back_to_following(hass, calls, link):
     await hass.async_block_till_done()
     task = hass.async_create_task(link.play([(S.STAR_SHOWS["comet"], 0.05), (S.STAR_SHOWS["burst"], 0.05)]))
     await asyncio.sleep(0.01)
-    link.tree_changed(tree_state(mode=10))  # tree changes mid-show: remembered, not sent
+    link.tree_changed(tree_state(mode=5))  # tree changes mid-show: remembered, not sent
     await asyncio.sleep(0.01)
     assert calls["zones"][-1].data["speed"] == S.STAR_SHOWS["comet"].speed
     await task
     await hass.async_block_till_done()
-    effects = [c.data["effect"] for c in calls["zones"]]
-    assert effects == ["blink", "loop_right", "blink", "loop_right"]  # twinkle, comet, burst, then Waves
+    speeds = [c.data["speed"] for c in calls["zones"]]
+    assert speeds == [40, S.STAR_SHOWS["comet"].speed, S.STAR_SHOWS["burst"].speed, 60]  # Waves, comet, burst, Snake
 
 
 async def test_new_show_replaces_running_show(hass, calls, link):
@@ -120,8 +120,8 @@ async def test_new_show_replaces_running_show(hass, calls, link):
     await hass.async_block_till_done()
     assert first.done()
     speeds = [c.data["speed"] for c in calls["zones"]]
-    # twinkle, comet, burst, then back to twinkle once: the cancelled comet show doesn't send the tree's look
-    assert speeds == [45, S.STAR_SHOWS["comet"].speed, S.STAR_SHOWS["burst"].speed, 45]
+    # Waves, comet, burst, then back to Waves once: the cancelled comet show doesn't send the tree's look
+    assert speeds == [40, S.STAR_SHOWS["comet"].speed, S.STAR_SHOWS["burst"].speed, 40]
 
 
 async def test_same_look_is_not_sent_twice(hass, calls, link):
@@ -132,7 +132,7 @@ async def test_same_look_is_not_sent_twice(hass, calls, link):
     link.tree_changed(tree_state(mode=43))  # drawing mode during a show
     link.end()
     await hass.async_block_till_done()
-    link.tree_changed(tree_state())  # back to Twinkle: the star already shows it
+    link.tree_changed(tree_state())  # back to Waves: the star already shows it
     await hass.async_block_till_done()
     assert len(calls["zones"]) == 1
 
@@ -174,7 +174,7 @@ async def test_star_coming_back_gets_the_trees_look(hass, link):
     assert not zones
     hass.states.async_set(STAR_ENTITY, "on")
     await hass.async_block_till_done()
-    assert zones and zones[-1].data["effect"] == "blink"
+    assert zones and zones[-1].data["speed"] == 40
     await link.shutdown()
 
 
@@ -191,7 +191,7 @@ async def test_nothing_is_sent_after_shutdown(hass, calls, link):
     link.begin(None)
     await link.shutdown()
     link.end()  # e.g. the countdown's "done" arriving after unload
-    link.tree_changed(tree_state(mode=10))
+    link.tree_changed(tree_state(mode=5))
     await hass.async_block_till_done()
     assert not calls["zones"]
 

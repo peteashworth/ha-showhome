@@ -44,7 +44,9 @@ async def test_star_follows_the_tree(hass: HomeAssistant, tree, star):  # noqa: 
     dev = next(iter((await setup(hass)).runtime_data.trees.values()))
     await hass.async_block_till_done()
     mock_light(hass, star)
-    assert star["zones"][-1].data["effect"] == "blink"  # the fake tree runs Twinkle in Christmas colours
+    await dev.set_mode(T.EFFECT_BY_NAME["Waves"].mode)
+    await hass.async_block_till_done()
+    assert star["zones"][-1].data["effect"] == "loop_right"
     await dev.set_mode(T.EFFECT_BY_NAME["Fireworks"].mode)
     await hass.async_block_till_done()
     assert star["on"][-1].data["effect"] == "Fantasy Fireworks"

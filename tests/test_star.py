@@ -34,13 +34,24 @@ def test_fireworks_uses_the_stars_own_fireworks():
     assert S.look_for_tree("Fireworks", XMAS).builtin == "Fantasy Fireworks"
 
 
-def test_twinkle_blinks_palette_dots_over_warm_dim():
-    look = S.look_for_tree("Twinkle", CANDY)
+def test_sparkles_use_the_stars_fireflies_not_a_whole_star_blink():
+    """Pete, 2026-12-08: "blink" flashes the whole star on/off; "Night of fireflies" twinkles point by point."""
+    for fx in ("Sparkle", "Twinkle"):
+        assert S.look_for_tree(fx, CANDY).builtin == "Night of fireflies"
+    assert S.STAR_SHOWS["shimmer"].builtin == "Night of fireflies"
+    assert S.look_for_flash("sparkle", None).builtin == "Night of fireflies"
+
+
+def test_nothing_following_the_tree_blinks_the_whole_star():
+    for fx in T.EFFECTS:
+        look = S.look_for_tree(fx.name, CANDY)
+        assert look.zone_effect != "blink", fx.name
+
+
+def test_snow_drifts_white_and_ice_points():
+    look = S.look_for_tree("Snow", XMAS)
     zone_ok(look)
-    assert look.zone_effect == "blink"
-    cols = set(look.colors)
-    assert S.WARM_DIM in cols
-    assert {S.to255(c) for c in CANDY} <= cols
+    assert look.zone_effect.startswith("marquee") and {S.WHITE, S.ICE} <= set(look.colors)
 
 
 def test_waves_moves_stripes_of_the_palette():

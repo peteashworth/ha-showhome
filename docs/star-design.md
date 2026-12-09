@@ -16,7 +16,7 @@ tree is doing, the star in the shows, star shows of its own; exact frame sync no
 ## Design
 - `star.py` (pure, no HA): a `Look` is either a built-in scene, a single colour, or 30 colours plus a
   zone animation and speed. `look_for_tree(effect, palette)` maps every tree effect + palette to a look
-  (Twinkle/Sparkle/Snow -> blink dots in the palette over warm dim; Waves/Snake/Horizontal/Up and down
+  (Twinkle/Sparkle -> the star's "Night of fireflies" (its "blink" zone animation flashes the whole star on/off, Pete 2026-12-08); Snow -> white/ice points drifting; Waves/Snake/Horizontal/Up and down
   -> moving stripes; Rainbow/Carnival/Color band -> spinning rainbow; Fireworks -> "Fantasy Fireworks";
   Steady/Glow/Fade -> breathing palette; Alternate -> marquee). Star shows (`STAR_SHOWS`) and the tree's
   flash shows and countdown phases also map to looks.
