@@ -112,8 +112,93 @@ async def test_show_then_back_to_following(hass, calls, link):
 
 
 async def test_new_show_replaces_running_show(hass, calls, link):
+    link.tree_changed(tree_state())
+    await hass.async_block_till_done()
     first = hass.async_create_task(link.play([(S.STAR_SHOWS["comet"], 5)]))
     await asyncio.sleep(0.01)
     await link.play([(S.STAR_SHOWS["burst"], 0)])
-    await asyncio.sleep(0.01)
+    await hass.async_block_till_done()
     assert first.done()
+    speeds = [c.data["speed"] for c in calls["zones"]]
+    # twinkle, comet, burst, then back to twinkle once: the cancelled comet show doesn't send the tree's look
+    assert speeds == [45, S.STAR_SHOWS["comet"].speed, S.STAR_SHOWS["burst"].speed, 45]
+
+
+async def test_same_look_is_not_sent_twice(hass, calls, link):
+    """Zone updates flicker the star: a look it already shows is not sent again (e.g. after the countdown)."""
+    link.tree_changed(tree_state())
+    await hass.async_block_till_done()
+    link.begin(None)
+    link.tree_changed(tree_state(mode=43))  # drawing mode during a show
+    link.end()
+    await hass.async_block_till_done()
+    link.tree_changed(tree_state())  # back to Twinkle: the star already shows it
+    await hass.async_block_till_done()
+    assert len(calls["zones"]) == 1
+
+
+async def test_latest_look_wins_when_sends_overlap(hass, calls, link):
+    gate = asyncio.Event()
+    order = []
+
+    async def slow(call):
+        order.append(call.data["speed"])
+        if len(order) == 1:
+            await gate.wait()  # the first BLE write is slow
+    hass.services.async_register("lednetwf_ble", "set_zones", slow)
+    link.begin(S.STAR_SHOWS["comet"])
+    await asyncio.sleep(0.01)
+    link.show_look(S.STAR_SHOWS["gold"])
+    link.show_look(S.STAR_SHOWS["burst"])  # gold is superseded before it is sent
+    gate.set()
+    await hass.async_block_till_done()
+    assert order == [S.STAR_SHOWS["comet"].speed, S.STAR_SHOWS["burst"].speed]
+
+
+async def test_star_show_during_a_tree_show_does_not_crash(hass, calls, link):
+    link.begin(S.STAR_SHOWS["gold"])
+    await link.play([(S.STAR_SHOWS["candy"], 0)])
+    await hass.async_block_till_done()
+    assert calls["zones"][-1].data["speed"] == S.STAR_SHOWS["candy"].speed
+
+
+async def test_star_coming_back_gets_the_trees_look(hass, link):
+    """After an HA restart (lednetwf_ble loads after us) or a power blip, the star catches up."""
+    zones = async_mock_service(hass, "lednetwf_ble", "set_zones")
+    link.attach()
+    link.tree_changed(tree_state())
+    await hass.async_block_till_done()
+    assert not zones  # no star yet
+    hass.states.async_set(STAR_ENTITY, "unavailable")
+    await hass.async_block_till_done()
+    assert not zones
+    hass.states.async_set(STAR_ENTITY, "on")
+    await hass.async_block_till_done()
+    assert zones and zones[-1].data["effect"] == "blink"
+    await link.shutdown()
+
+
+async def test_not_following_keeps_shows_off_the_star(hass, calls, link):
+    link.set_following(False)
+    link.begin(S.STAR_SHOWS["gold"])
+    link.show_look(S.STAR_SHOWS["comet"])
+    link.end()
+    await hass.async_block_till_done()
+    assert not calls["zones"]
+
+
+async def test_nothing_is_sent_after_shutdown(hass, calls, link):
+    link.begin(None)
+    await link.shutdown()
+    link.end()  # e.g. the countdown's "done" arriving after unload
+    link.tree_changed(tree_state(mode=10))
+    await hass.async_block_till_done()
+    assert not calls["zones"]
+
+
+async def test_until_tree_changes_is_ignored_during_a_tree_show(hass, calls, link):
+    link.begin(S.STAR_SHOWS["gold"])
+    await hass.async_block_till_done()
+    link.until_tree_changes(S.STAR_SHOWS["ice"])
+    await hass.async_block_till_done()
+    assert calls["zones"][-1].data["effect"] == "breath"  # still the show's gold

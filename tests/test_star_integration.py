@@ -105,3 +105,37 @@ async def test_star_show_zero_seconds_stays_until_the_tree_changes(hass: HomeAss
     await dev.set_mode(T.EFFECT_BY_NAME["Snake"].mode)
     await hass.async_block_till_done()
     assert star["zones"][-1].data["effect"] == "loop_right" and last_zone_colors(star) != S.STAR_SHOWS["ice"].colors
+
+
+async def test_countdown_cancelled_while_restoring_still_releases_the_star(fast):  # noqa: F811
+    """Review finding: a tree command during the restore must not leave the star stuck in show mode."""
+    import asyncio
+    c = FakeClient()
+    phases, gate = [], asyncio.Event()
+
+    async def slow_mode(mode, **kw):
+        c.calls.append(("mode", mode))
+        if mode == 6:  # the restore
+            await gate.wait()
+    c.set_mode = slow_mode
+    show = TS.Countdown(c, {}, days_left=22, hold=0, on_phase=lambda p, fx=None: phases.append(p))
+    with patch.object(TS, "FINALE_SECONDS", 0):
+        task = asyncio.ensure_future(show.run())
+        while ("mode", 6) not in c.calls:
+            await asyncio.sleep(0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert phases[-1] == "done"
+
+
+async def test_star_back_to_following_after_the_countdown(hass: HomeAssistant, tree, star, fast):  # noqa: F811
+    entry = await setup(hass)
+    with patch.object(T.TreeClient, "set_pixels", new=AsyncMock()):
+        await hass.services.async_call("showhome", "countdown", {
+            "entity_id": "light.holiday_tree", "days_left": 9, "hold_minutes": 0}, blocking=True)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert not entry.runtime_data.star.showing
+    st = next(iter(entry.runtime_data.trees.values())).state  # wherever the restore left the tree...
+    fx = T.EFFECT_BY_MODE[st.mode].name
+    assert last_zone_colors(star) == S.look_for_tree(fx, st.colors.get(st.mode, [])).colors  # ...the star matches

@@ -34,7 +34,10 @@ class TreeDevice(DataUpdateCoordinator[T.TreeState]):
     def async_update_listeners(self) -> None:
         super().async_update_listeners()
         if self.star and self.data is not None:
-            self.star.tree_changed(self.state)
+            try:
+                self.star.tree_changed(self.state)
+            except Exception:  # noqa: BLE001 - the star must never fail a tree command
+                _LOG.exception("Star couldn't follow the tree")
 
     @property
     def host(self) -> str:

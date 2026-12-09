@@ -29,7 +29,7 @@ class StarFollowSwitch(SwitchEntity, RestoreEntity):
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         if (last := await self.async_get_last_state()) is not None:
-            self.star.following = last.state != "off"
+            self.star.set_following(last.state != "off")
 
     @property
     def is_on(self) -> bool:

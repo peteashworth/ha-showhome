@@ -89,6 +89,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry) -> 
         else:
             data.star.start([(look, call.data["seconds"])], f"star {call.data['show']}")
 
+    data.star.attach()
     hass.services.async_register(DOMAIN, SERVICE_STAR_SHOW, star_show, schema=STAR_SHOW_SCHEMA)
     entry.async_on_unload(lambda: hass.services.async_remove(DOMAIN, SERVICE_STAR_SHOW))
 
@@ -147,7 +148,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry) ->
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
         await entry.runtime_data.mesh.shutdown()
-        await entry.runtime_data.star.shutdown()
-        for dev in entry.runtime_data.trees.values():
+        for dev in entry.runtime_data.trees.values():  # trees first: their shows tell the star when they end
             await dev.shutdown()
+        await entry.runtime_data.star.shutdown()
     return ok

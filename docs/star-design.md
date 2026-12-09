@@ -26,7 +26,7 @@ tree is doing, the star in the shows, star shows of its own; exact frame sync no
   to following. If the star entity doesn't exist it does nothing.
 - Hooks: `TreeDevice` tells the link about updates, flash shows and countdown phases (new `on_phase`
   callback on `Countdown`: climb, hold, clear, finale, done).
-- New: `showhome.star_show` action (rainbow, comet, candy, shimmer, fireworks, burst, ice; optional
+- New: `showhome.star_show` action (rainbow, comet, gold, candy, shimmer, fireworks, burst, ice; optional
   seconds) and `switch.star_follows_tree` (restored across restarts).
 
 ## Countdown with the star

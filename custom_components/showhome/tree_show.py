@@ -179,11 +179,13 @@ class Countdown:
             _LOG.exception("Countdown failed")
             raise
         finally:
-            if not cancelled:
-                await self._restore(before)
-            self.on_phase("done")
-            if self.on_done:
-                self.on_done()
+            try:
+                if not cancelled:
+                    await self._restore(before)
+            finally:  # even if the restore is cancelled or fails: the star and HA must hear the show ended
+                self.on_phase("done")
+                if self.on_done:
+                    self.on_done()
 
     async def _restore(self, before: dict) -> None:
         _LOG.info("Countdown done: back to effect %s (%s)", before["mode"], "on" if before["on"] else "off")
