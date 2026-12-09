@@ -45,3 +45,20 @@ Local control of **Holiday ShowHome** lights, with no phone or cloud needed:
 The controllers use Qualcomm CSRmesh. The ShowHome app joins every light to a mesh with the fixed passphrase `686868` and sends 10-byte commands through the CSRmesh data model. See `custom_components/showhome/protocol.py`.
 
 Not affiliated with Holiday ShowHome or Kupoint.
+
+
+## Tree-top star (0.7.0)
+
+If a `light.tree_star` exists (a Surplife/Zengge BLE star through the
+[lednetwf_ble](https://github.com/8none1/lednetwf_ble) integration), it plays along with the tree:
+
+- **Follows the tree.** When the tree's effect, palette, brightness or power changes, the star switches
+  to a matching 30-LED animation (e.g. Twinkle -> blinking palette dots, Waves -> moving stripes,
+  Fireworks -> the star's own fireworks). Turn this off with `switch.star_follows_tree`.
+- **Joins the shows.** The countdown (red/green chase while the tree fills, gold while it holds, a
+  comet while it clears, then the finale's look) and the short tree shows.
+- **Star shows of its own:** `showhome.star_show` with `show` = rainbow, comet, gold, candy, shimmer,
+  fireworks, burst or ice and `seconds` (0 = until the tree next changes).
+
+The star runs each animation itself; it can't be streamed frame by frame. Design notes in
+`docs/star-design.md`.

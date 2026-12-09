@@ -56,6 +56,20 @@
           "description": "How long to hold (glow, shimmer, sparkle, champion)."
         }
       }
+    },
+    "star_show": {
+      "name": "Star show",
+      "description": "A show on the tree-top star (light.tree_star), then it goes back to following the tree.",
+      "fields": {
+        "show": {
+          "name": "Show",
+          "description": "rainbow, comet, gold, candy, shimmer, fireworks, burst or ice."
+        },
+        "seconds": {
+          "name": "Seconds",
+          "description": "How long before the star goes back to following the tree (0 = until the tree next changes)."
+        }
+      }
     }
   }
 }

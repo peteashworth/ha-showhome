@@ -49,3 +49,17 @@ tree_show:
           min: 0.5
           max: 120
           unit_of_measurement: s
+star_show:
+  fields:
+    show:
+      required: true
+      selector:
+        select:
+          options: [rainbow, comet, gold, candy, shimmer, fireworks, burst, ice]
+    seconds:
+      default: 60
+      selector:
+        number:
+          min: 0
+          max: 3600
+          unit_of_measurement: s

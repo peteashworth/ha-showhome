@@ -93,8 +93,10 @@ class Countdown:
     def __init__(self, client: T.TreeClient, tree_map: dict, days_left: int, total: int = 24,
                  hold: float = 300, on_done: Callable[[], None] | None = None,
                  on_climb: Callable[[bool], None] | None = None,
-                 on_hold: Callable[[], None] | None = None) -> None:
+                 on_hold: Callable[[], None] | None = None,
+                 on_phase: Callable[..., None] | None = None) -> None:
         self.c, self.n = client, T.LIGHTS
+        self.on_phase = on_phase or (lambda _phase, _effect=None: None)  # climb/hold/clear/finale/done (the star)
         self.on_climb = on_climb or (lambda _climbing: None)
         self.on_hold = on_hold or (lambda: None)
         self.total = total
@@ -120,6 +122,7 @@ class Countdown:
         _LOG.info("Countdown: %s days left, %s of %s bands, hold %ss (tree was %s, effect %s)",
                   self.days, self.lit, self.total, self.hold, "on" if st.on else "off", st.mode)
         try:
+            self.on_phase("climb")
             await self._show([OFF] * self.n, 0.8)
             # climb: one bulb at a time from the plug end, red/green alternating; slow, but at most ~30 s
             lit = sum(1 for b in self.band if b < self.lit)
@@ -150,10 +153,12 @@ class Countdown:
                     await self._show([random.choice((RED, GREEN, WHITE, GOLD)) if random.random() < 0.6
                                       else WARM_DIM for _ in range(self.n)], 1 / FPS)
             _LOG.debug("Countdown: holding")
+            self.on_phase("hold")
             await self._show(self._countdown_frame(self.lit))
             self.on_hold()  # the day is lit: time for "N more sleeps"
             await asyncio.sleep(self.hold)
             _LOG.debug("Countdown: clearing")
+            self.on_phase("clear")
             # clear away from the top down
             for b in range(self.total - 1, -1, -1):
                 frame = self._countdown_frame(self.lit)
@@ -164,6 +169,7 @@ class Countdown:
             fx = random.choice(list(FINALE_EFFECTS))
             _LOG.debug("Countdown: closing with %s", FINALE_EFFECTS[fx])
             await self.c.set_mode(fx, colors=T.PALETTES["Christmas"])
+            self.on_phase("finale", FINALE_EFFECTS[fx])
             await asyncio.sleep(FINALE_SECONDS)
         except asyncio.CancelledError:
             cancelled = True  # someone changed the tree meanwhile: leave their change alone
@@ -175,6 +181,7 @@ class Countdown:
         finally:
             if not cancelled:
                 await self._restore(before)
+            self.on_phase("done")
             if self.on_done:
                 self.on_done()
 

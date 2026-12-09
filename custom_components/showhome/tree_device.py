@@ -11,7 +11,9 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from . import star as S
 from . import tree as T
+from .star_link import StarLink
 from .tree_show import Countdown, Flash
 
 _LOG = logging.getLogger(__name__)
@@ -27,6 +29,12 @@ class TreeDevice(DataUpdateCoordinator[T.TreeState]):
         self.client = T.TreeClient(host, mac)
         self.tree_map: Callable[[], dict] = lambda: {}
         self._show: asyncio.Task | None = None
+        self.star: StarLink | None = None  # the tree-top star plays along, if there is one
+
+    def async_update_listeners(self) -> None:
+        super().async_update_listeners()
+        if self.star and self.data is not None:
+            self.star.tree_changed(self.state)
 
     @property
     def host(self) -> str:
@@ -64,8 +72,15 @@ class TreeDevice(DataUpdateCoordinator[T.TreeState]):
                          on_done=lambda: self.async_set_updated_data(self.client.state),
                          on_climb=self._jingle(media_player),
                          on_hold=lambda: self.hass.bus.async_fire(
-                             EVENT_HOLDING, {"mac": self.mac, "name": self.label, "days_left": days_left}))
+                             EVENT_HOLDING, {"mac": self.mac, "name": self.label, "days_left": days_left}),
+                         on_phase=self._star_phase(days_left == 0))
         self._show = self.hass.async_create_background_task(show.run(), f"{self.label} countdown")
+
+    def _star_phase(self, christmas_eve: bool) -> Callable[..., None] | None:
+        if not self.star:
+            return None
+        star = self.star
+        return lambda phase, effect=None: star.countdown_phase(phase, effect, christmas_eve)
 
     def _jingle(self, media_player: str | None) -> Callable[[bool], None] | None:
         if not media_player:
@@ -95,7 +110,10 @@ class TreeDevice(DataUpdateCoordinator[T.TreeState]):
         """A short show (shimmer/glow/sparkle/champion/goodbye) in the background; then the tree goes back."""
         self._stop_show()
         flash = Flash(self.client, self.tree_map(), show, colors, seconds)
-        self._show = self.hass.async_create_background_task(self._then_update(flash.run()), f"{self.label} {show}")
+        run = flash.run()
+        if self.star:
+            run = self.star.during(S.look_for_flash(show, colors), run)
+        self._show = self.hass.async_create_background_task(self._then_update(run), f"{self.label} {show}")
 
     async def _then_update(self, coro) -> None:
         try:

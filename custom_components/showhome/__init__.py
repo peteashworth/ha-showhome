@@ -8,27 +8,36 @@ from datetime import timedelta
 from homeassistant.components import bluetooth
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, callback
+import voluptuous as vol
+from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 
 from . import protocol as P
+from . import star as S
 from . import tree as T
 from .const import CONF_SETS, CONF_TREES, DOMAIN, SIGNAL_NEW_SET, SIGNAL_NEW_TREE
 from .mesh import LightSet, ShowHomeMesh
+from .star_link import StarLink
 from .tree_api import async_setup_panel
 from .tree_device import TreeDevice
 
 _LOG = logging.getLogger(__name__)
 TREE_SCAN = timedelta(minutes=10)
 
-PLATFORMS = [Platform.LIGHT, Platform.NUMBER, Platform.SELECT, Platform.SENSOR]
+PLATFORMS = [Platform.LIGHT, Platform.NUMBER, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
+SERVICE_STAR_SHOW = "star_show"
+STAR_SHOW_SCHEMA = vol.Schema({
+    vol.Required("show"): vol.In(list(S.STAR_SHOWS)),
+    vol.Optional("seconds", default=60): vol.All(vol.Coerce(float), vol.Range(min=0, max=3600)),
+})
 
 
 @dataclass
 class ShowHomeData:
     mesh: ShowHomeMesh
+    star: StarLink
     trees: dict[str, TreeDevice] = field(default_factory=dict)  # by MAC
 
 
@@ -37,9 +46,11 @@ type ShowHomeConfigEntry = ConfigEntry[ShowHomeData]
 
 async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry) -> bool:
     mesh = ShowHomeMesh(hass, dict(entry.data.get(CONF_SETS, {})))
-    data = entry.runtime_data = ShowHomeData(mesh)
+    data = entry.runtime_data = ShowHomeData(mesh, StarLink(hass))
+
     def with_map(dev: TreeDevice) -> TreeDevice:
-        """Shows read the tree's bulb map (made in the Holiday Tree panel), if there is one."""
+        """Shows read the tree's bulb map (made in the Holiday Tree panel), if there is one; the star plays along."""
+        dev.star = data.star
         def get() -> dict:
             maps = hass.data.get(f"{DOMAIN}_panel")
             return maps.get(dev.mac) if maps else {}
@@ -69,6 +80,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry) -> 
         async_dispatcher_send(hass, SIGNAL_NEW_SET.format(entry.entry_id), s)
 
     mesh.on_new_set = new_set
+
+    async def star_show(call: ServiceCall) -> None:
+        """A star show of its own for `seconds` (0 = until the tree changes), then back to following the tree."""
+        look = S.STAR_SHOWS[call.data["show"]]
+        if call.data["seconds"] == 0:
+            data.star.until_tree_changes(look)
+        else:
+            data.star.start([(look, call.data["seconds"])], f"star {call.data['show']}")
+
+    hass.services.async_register(DOMAIN, SERVICE_STAR_SHOW, star_show, schema=STAR_SHOW_SCHEMA)
+    entry.async_on_unload(lambda: hass.services.async_remove(DOMAIN, SERVICE_STAR_SHOW))
 
     await async_setup_panel(hass)
     for dev in data.trees.values():
@@ -125,6 +147,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ShowHomeConfigEntry) ->
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
         await entry.runtime_data.mesh.shutdown()
+        await entry.runtime_data.star.shutdown()
         for dev in entry.runtime_data.trees.values():
             await dev.shutdown()
     return ok
